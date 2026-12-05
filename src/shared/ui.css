@@ -119,3 +119,4 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .history-note { margin: 8px 0 0; font-size: 12px; }
 .toggle { display: flex; align-items: center; gap: 6px; }
 .estimate { font-size: 11.5px; }
+.plain { list-style: none; padding: 0; margin: 4px 0; } .plain li { padding: 3px 0; }

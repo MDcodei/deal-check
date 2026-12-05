@@ -6,6 +6,7 @@ import { formatUsd } from "../shared/pricing";
 import { getApiKey, getSettings, getSpend, type Spend } from "../shared/storage";
 import type { ExtractedProduct } from "../shared/types";
 import { ProductCard } from "./components/ProductCard";
+import { BrandStoreAccess } from "./components/BrandStoreAccess";
 import { ProductCheckView, RunCost } from "./components/ResultView";
 import { Trace } from "./components/Trace";
 import { CostEstimate } from "./components/CostEstimate";
@@ -125,6 +126,7 @@ export function App() {
 
       {!locked && isProduct && (
         <section className="actions">
+          <BrandStoreAccess product={product!} />
           <input
             className="input"
             placeholder="Optional note (e.g. 'need it by Friday')"

@@ -76,7 +76,7 @@ export async function fetchPageInExtension(url: string): Promise<PageDigest> {
   const html = await res.text();
   const block = detectBlock(html, res.status);
   if (block) throw new FetchPageError(`blocked by the site (${block})`, "blocked");
-  if (!res.ok) throw new FetchPageError(`HTTP ${res.status}`, "http");
+  if (!res.ok) throw new FetchPageError(`HTTP ${res.status}`, "http", res.status);
   if (type && !/html/i.test(type)) throw new FetchPageError(`not an HTML page (${type})`, "not_html");
 
   await ensureOffscreen();

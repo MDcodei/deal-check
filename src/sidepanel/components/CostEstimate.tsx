@@ -5,12 +5,13 @@ import { getRunCosts, type RunKind } from "../../shared/storage";
 /**
  * Starting estimates, used only until you've completed a run of that kind.
  * Based on real runs on 2026-12-05 (Sony WH-1000XM5, Amazon page): default
- * product check $0.30, thorough $0.31, research $0.14. Thorough's upper bound
- * allows for its higher search/read limits. Your own run history replaces
- * these after the first run.
+ * product check $0.11–$0.41 (store lookups replaced most web searches),
+ * thorough $0.31, research $0.14. Thorough's upper bound allows for its
+ * higher search/read limits. Your own run history replaces these after the
+ * first run.
  */
 const INITIAL_RANGE: Record<RunKind, [number, number]> = {
-  product_check: [0.25, 0.45],
+  product_check: [0.1, 0.45],
   product_check_thorough: [0.3, 0.8],
   research: [0.1, 0.3],
 };

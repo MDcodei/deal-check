@@ -49,7 +49,25 @@ export interface Offer {
   seller: string | null;
   condition: string | null;
   note: string | null;
+  /** Variant as shown at the source (color / model / capacity), if stated. */
+  variant: string | null;
+  /** Same variant as the product being checked? Code checks can force "different". */
+  variantMatch: "same" | "different" | "unknown";
+  /** "range" and "metadata" prices never count as confirmed on their own. */
+  priceKind: "single" | "range" | "metadata";
+  availability: Availability;
+  /** Delivery / pickup details as stated, e.g. "Est. delivery Dec 16-17". */
+  fulfillment: string | null;
+  /**
+   * Confirmed on the seller's own page, same variant, a single displayed price.
+   * Only confirmed offers can support a verdict (and only if not out of stock).
+   */
+  confirmed: boolean;
+  /** Why it isn't confirmed, or other code-detected problems. */
+  issues: string[];
 }
+
+export type Availability = "in stock" | "out of stock" | "pickup only" | "limited stock" | "preorder" | "unknown";
 
 export type Verdict = "Good deal" | "Wait" | "Better elsewhere" | "Not enough data";
 
@@ -58,7 +76,8 @@ export type CheckedStatus =
   | "unconfirmed" // price only from search snippets or trackers
   | "blocked" // page couldn't be read (bot protection, timeout, error)
   | "not_permitted" // DealAgent isn't allowed to read this site yet
-  | "no_listing" // searched; no listing for this product
+  | "no_listing" // the store's own search / product URL returned a real not-found
+  | "not_located" // couldn't find it via web search or a readable store search; not proof it's absent
   | "not_sold" // doesn't sell this product type (agent's judgment)
   | "no_price" // attempted, no price found
   | "not_attempted";

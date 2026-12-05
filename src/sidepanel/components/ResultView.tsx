@@ -58,7 +58,14 @@ export function OffersTable({ offers }: { offers: Offer[] }) {
               {o.seller && o.seller.toLowerCase() !== o.retailer.toLowerCase() && (
                 <div className="muted small">sold by {o.seller}</div>
               )}
+              {o.variant && (
+                <div className={`small ${o.variantMatch === "different" ? "warn-text" : "muted"}`}>
+                  {o.variantMatch === "different" ? "different variant: " : ""}
+                  {o.variant}
+                </div>
+              )}
               {o.condition && o.condition !== "new" && <div className="warn-text small">{o.condition}</div>}
+              <Stock offer={o} />
             </td>
             <td className="num">
               {o.price !== null ? <Money value={o.price} currency={o.currency} /> : <span className="muted">not confirmed</span>}
@@ -86,12 +93,27 @@ export function OffersTable({ offers }: { offers: Offer[] }) {
               <div>
                 <LabelPill label={o.label} />
               </div>
+              <div className={`small ${o.confirmed ? "status-ok" : "muted"}`}>
+                {o.confirmed ? "✓ counts as confirmed" : "not confirmed"}
+              </div>
+              {o.issues.length > 0 && <div className="warn-text small">{o.issues.join("; ")}</div>}
               {o.note && <div className="muted small">{o.note}</div>}
             </td>
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+function Stock({ offer: o }: { offer: Offer }) {
+  if (o.availability === "unknown" && !o.fulfillment) return <div className="muted small">stock not stated</div>;
+  const bad = o.availability === "out of stock" || o.availability === "pickup only" || o.availability === "preorder";
+  return (
+    <div className={`small ${bad ? "warn-text" : "muted"}`}>
+      {o.availability !== "unknown" ? o.availability : "stock not stated"}
+      {o.fulfillment ? ` · ${o.fulfillment}` : ""}
+    </div>
   );
 }
 

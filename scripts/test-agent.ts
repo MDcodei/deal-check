@@ -47,7 +47,7 @@ const deps: ToolDeps = {
     const html = await res.text();
     const block = detectBlock(html, res.status);
     if (block) throw new FetchPageError(`blocked by the site (${block})`, "blocked");
-    if (!res.ok) throw new FetchPageError(`HTTP ${res.status}`, "http");
+    if (!res.ok) throw new FetchPageError(`HTTP ${res.status}`, "http", res.status);
     const { document } = parseHTML(html);
     return digestDocument(document as unknown as Document, res.url || url);
   },

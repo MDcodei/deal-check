@@ -11,6 +11,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { AgentResult, ExtractedProduct, PriceObservation, RunUsage, TraceEvent } from "../../shared/types";
 import { CHECKLIST, registrableDomain } from "../../shared/checklist";
+import { classifySearchPage, isStoreSearchUrl, manufacturerStoreForProduct, storeFor } from "../../shared/storeDirectory";
 import { MODEL, costOf } from "../../shared/pricing";
 import { buildSystemPrompt } from "./systemPrompt";
 import {
@@ -22,7 +23,7 @@ import {
   limitsFor,
   toolsFor,
 } from "./tools";
-import { type Evidence, ValidationError, finalizeResult, urlKey } from "./validate";
+import { type Evidence, ValidationError, finalizeResult, lookupGaps, stockSignal, urlKey, variantCheck } from "./validate";
 
 type Msg = Anthropic.Beta.BetaMessageParam;
 type Block = Anthropic.Beta.BetaContentBlock;
@@ -134,6 +135,11 @@ function historyLine(history: PriceObservation[]): string {
   );
 }
 
+function mfrStoreLine(p: ExtractedProduct | null): string {
+  const s = manufacturerStoreForProduct(p);
+  return s ? `${s.name}'s official US store is ${s.host}; use store_search with store "${s.host}".` : "";
+}
+
 function firstUserMessage(input: RunInput, history: PriceObservation[]): string {
   if (input.mode === "research") return input.userText;
   const p = input.page;
@@ -167,6 +173,7 @@ function firstUserMessage(input: RunInput, history: PriceObservation[]): string 
     "```",
     p?.price == null ? "No price could be extracted from the page; don't invent one." : "",
     historyLine(history),
+    mfrStoreLine(p ?? null),
     "Is this a good deal? Work through the full coverage checklist, in order.",
     input.userText ? `My note: ${input.userText}` : "",
   ]
@@ -224,6 +231,8 @@ async function run(
     searchUrls: new Set(),
     searchQueries: [],
     fetchAttempts: [],
+    pageTitles: new Map(),
+    pageStock: new Map(),
     history,
     thorough,
   };
@@ -233,6 +242,7 @@ async function run(
   let toolRounds = 0;
   let requests = 0;
   let nudged = false;
+  let lookupNudged = false;
   // tool rounds + slack for pause_turn resumes (many parallel server tools) + final submit
   const maxRequests = limits.toolRounds + 8;
 
@@ -304,7 +314,26 @@ async function run(
 
     // Submission first: if valid, we're done (other tool calls are moot).
     const submit = toolUses.find((t) => SUBMIT_TOOL_NAMES.has(t.name));
-    if (submit && !truncated) {
+    // Before accepting a product check, every checklist site must have been
+    // looked up on its own domain (once per run; skipped if rounds are short).
+    const gaps =
+      submit && !truncated && input.mode === "product_check" && !lookupNudged && limits.toolRounds - toolRounds >= 2
+        ? lookupGaps(submit.input, evidence)
+        : [];
+    if (submit && gaps.length) {
+      lookupNudged = true;
+      validationFailed = true;
+      trace(`Not done yet: ${gaps.map((g) => g.site).join(", ")} weren't looked up on their own site. Asking the agent to do that.`);
+      results.push(
+        errorResult(
+          submit.id,
+          `Not accepted yet. These checklist sites were never looked up on their own site: ${gaps
+            .map((g) => `${g.site} (${g.domain ?? "official store domain not identified: find the manufacturer's US store"})`)
+            .join(", ")}. Not finding a product via web search is not a "no_listing". Call store_search for each of ` +
+            `these now (all in parallel), read any matching product page, then submit again.`,
+        ),
+      );
+    } else if (submit && !truncated) {
       trace("Checking the results…");
       try {
         const result = finalizeResult(submit.name, submit.input, evidence);
@@ -343,7 +372,7 @@ async function run(
   }
 }
 
-const FETCH_CONCURRENCY = 2;
+const FETCH_CONCURRENCY = 3;
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
@@ -377,26 +406,41 @@ async function executeClientTool(
         const url = String(input.url ?? "");
         if (!/^https?:\/\//i.test(url)) return errorResult(t.id, "url must be an absolute http(s) URL");
         trace(`Reading ${hostOf(url)}…`, "fetch_page");
+        const isSearch = isStoreSearchUrl(url);
         usage.pageReadsAttempted++;
         let d;
         try {
           d = await deps.tools.fetchPage(url);
         } catch (e) {
           usage.pageReadsFailed++;
+          const status = e instanceof FetchPageError ? (e.status ?? null) : null;
           ev.fetchAttempts.push({
             url,
             domain: registrableDomain(url),
             tool: "fetch_page",
+            purpose: isSearch ? "search" : "page",
             ok: false,
             errorKind: e instanceof FetchPageError ? e.kind : "error",
+            httpStatus: status,
+            searchState: null,
+            // A product URL that's gone is a real not-found; a broken search URL isn't.
+            notFound: !isSearch && (status === 404 || status === 410),
           });
           throw e;
         }
-        ev.fetchAttempts.push({ url, domain: registrableDomain(url), tool: "fetch_page", ok: true, errorKind: null });
-        const key = urlKey(d.url);
-        if (key) ev.fetchedUrls.add(key);
-        const reqKey = urlKey(url);
-        if (reqKey) ev.fetchedUrls.add(reqKey);
+        const searchState = isSearch ? classifySearchPage(d.text, 0) : null;
+        ev.fetchAttempts.push({
+          url,
+          domain: registrableDomain(url),
+          tool: "fetch_page",
+          purpose: isSearch ? "search" : "page",
+          ok: true,
+          errorKind: null,
+          httpStatus: 200,
+          searchState,
+          notFound: searchState === "no_results",
+        });
+        rememberRead(ev, [url, d.url], `${d.pageTitle ?? ""} ${d.product.title ?? ""}`, [], isSearch ? "" : d.text);
         const p = d.product;
         trace(p.price != null ? `Read ${hostOf(url)}: found ${p.currency ?? ""} ${p.price}` : `Read ${hostOf(url)}: no price found`, "fetch_page");
         return ok({
@@ -415,10 +459,15 @@ async function executeClientTool(
             gtin: p.gtin,
             notes: p.notes,
           },
+          pageTitle: d.pageTitle,
+          ...variantHint(ev, d),
           pageText: d.text,
           pageTextTruncated: d.truncated,
+          ...(isSearch ? { searchResultLinks: d.links.slice(0, 25) } : {}),
         });
       }
+      case "store_search":
+        return await storeSearch(t, input, deps, ev, trace, usage);
       case "get_price_history": {
         trace("Checking recorded price history…", "get_price_history");
         const obs = await deps.tools.getPriceHistory(String(input.url ?? ""));
@@ -458,6 +507,166 @@ async function executeClientTool(
   }
 }
 
+/**
+ * If the page read is another color than the product being checked, point at
+ * the sibling variant link whose label matches (e.g. Sony's "Black" swatch).
+ */
+function variantHint(ev: Evidence, d: { pageTitle: string | null; product: { title: string | null }; variantLinks: { label: string; url: string }[] }) {
+  if (!d.variantLinks.length) return {};
+  const out: Record<string, unknown> = { variantLinks: d.variantLinks };
+  const page = ev.page;
+  if (page && variantCheck(page, `${d.pageTitle ?? ""} ${d.product.title ?? ""}`) === "conflict") {
+    const want = d.variantLinks.find((l) => variantCheck(page, l.label) === "match");
+    out.variantNote = want
+      ? `This page is a different variant from the product being checked. The matching variant is "${want.label}": read ${want.url}`
+      : "This page is a different variant from the product being checked, and no matching variant link was found.";
+  }
+  return out;
+}
+
+/** Mark URLs as read and remember their titles for variant checks. */
+function rememberRead(ev: Evidence, urls: string[], title: string, alsoUrls: string[] = [], text = "") {
+  const stock = text ? stockSignal(text) : null;
+  for (const u of [...urls, ...alsoUrls]) {
+    const k = u ? urlKey(u) : null;
+    if (!k) continue;
+    ev.fetchedUrls.add(k);
+    if (title.trim()) ev.pageTitles.set(k, title.trim());
+    if (stock) ev.pageStock.set(k, stock);
+  }
+}
+
+/** Lowercase model-ish and word tokens of a query, hyphens/spaces removed for model numbers. */
+function queryTokens(q: string): { models: string[]; words: string[] } {
+  const raw = q.toLowerCase().match(/[a-z0-9]+(?:[-/][a-z0-9]+)*/g) ?? [];
+  const models = raw.map((x) => x.replace(/[^a-z0-9]/g, "")).filter((x) => x.length >= 4 && /\d/.test(x) && /[a-z]/.test(x));
+  const words = raw.filter((x) => x.length >= 3 && !/\d/.test(x));
+  return { models, words };
+}
+
+function linkMatches(text: string, tok: { models: string[]; words: string[] }): boolean {
+  const flat = text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (tok.models.length) return tok.models.every((m) => flat.includes(m));
+  const hits = tok.words.filter((w) => flat.includes(w)).length;
+  return tok.words.length > 0 && hits >= Math.ceil(tok.words.length / 2);
+}
+
+const SEARCH_MEANING: Record<string, string> = {
+  results: "The store's own search returned results. Read the matching product page to confirm price, variant, seller and stock.",
+  no_results:
+    "The store's own search explicitly said nothing matched. If you used the exact model number, this is a real not-found (outcome no_listing).",
+  unreadable:
+    "The search page loaded but has no readable results in its HTML (usually rendered by JavaScript). This is NOT evidence " +
+    "the product is missing. Try web_fetch on search_url, or web_search with site:<domain> for the product page.",
+};
+
+async function storeSearch(
+  t: Anthropic.Beta.BetaToolUseBlock,
+  input: Record<string, unknown>,
+  deps: LoopDeps,
+  ev: Evidence,
+  trace: (text: string, tool?: string) => void,
+  usage: RunUsage,
+): Promise<ToolResult> {
+  const store = String(input.store ?? "").trim().replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+  const query = String(input.query ?? "").trim();
+  if (!store || !query) return errorResult(t.id, "store and query are required");
+
+  const record = (url: string, purpose: "search" | "page", ok: boolean, extra: Partial<import("./validate").FetchAttempt> = {}) =>
+    ev.fetchAttempts.push({
+      url,
+      domain: registrableDomain(url),
+      tool: "store_search",
+      purpose,
+      ok,
+      errorKind: null,
+      httpStatus: null,
+      searchState: null,
+      notFound: false,
+      ...extra,
+    });
+  const failed = (e: unknown) => ({
+    errorKind: e instanceof FetchPageError ? e.kind : "error",
+    httpStatus: e instanceof FetchPageError ? (e.status ?? null) : null,
+  });
+
+  // 1. The directory's search URL, or 2. the search form on the store's homepage.
+  const entry = storeFor(store);
+  let searchUrl = entry ? entry.search(query) : null;
+  let via = "store directory";
+  if (!searchUrl) {
+    const home = `https://${store}/`;
+    trace(`Looking for the search box on ${store}…`, "store_search");
+    usage.pageReadsAttempted++;
+    try {
+      const d = await deps.tools.fetchPage(home);
+      record(home, "page", true, { httpStatus: 200 });
+      if (d.searchTemplate) {
+        searchUrl = d.searchTemplate.replace("{q}", encodeURIComponent(query));
+        via = "the store's own search form";
+      }
+    } catch (e) {
+      usage.pageReadsFailed++;
+      record(home, "page", false, failed(e));
+      const msg = e instanceof FetchPageError ? `${e.kind}: ${e.message}` : (e as Error).message;
+      return errorResult(
+        t.id,
+        `Couldn't open ${home} (${msg}). This is not evidence the product is missing. ` +
+          `Try web_search with "site:${store} ${query}", then read the product page it returns.`,
+      );
+    }
+    if (!searchUrl)
+      return errorResult(
+        t.id,
+        `${store} isn't in DealAgent's store directory and its homepage has no plain search form. ` +
+          `Try web_search with "site:${store} ${query}", then read the product page it returns.`,
+      );
+  }
+
+  trace(`Searching ${hostOf(searchUrl)} for "${query}"…`, "store_search");
+  usage.pageReadsAttempted++;
+  let d;
+  try {
+    d = await deps.tools.fetchPage(searchUrl);
+  } catch (e) {
+    usage.pageReadsFailed++;
+    record(searchUrl, "search", false, failed(e));
+    const msg = e instanceof FetchPageError ? `${e.kind}${e.status ? ` ${e.status}` : ""}: ${e.message}` : (e as Error).message;
+    trace(`Couldn't search ${hostOf(searchUrl)} directly (${msg.split(":")[0]})`, "store_search");
+    return errorResult(
+      t.id,
+      `store_search couldn't load ${searchUrl} (${msg}). This is not evidence the product is missing. ` +
+        `Call web_fetch on this exact URL: ${searchUrl} ` +
+        `and also try web_search with "site:${hostOf(searchUrl)} ${query}" to find the product page.`,
+    );
+  }
+  const tok = queryTokens(query);
+  const matching = d.links.filter((l) => linkMatches(`${l.text} ${l.url}`, tok)).slice(0, 12);
+  const state = classifySearchPage(d.text, matching.length);
+  record(searchUrl, "search", true, { httpStatus: 200, searchState: state, notFound: state === "no_results" });
+  rememberRead(ev, [searchUrl, d.url], d.pageTitle ?? "");
+  trace(
+    state === "results"
+      ? `${hostOf(searchUrl)} search: ${matching.length || "some"} matching result${matching.length === 1 ? "" : "s"}`
+      : state === "no_results"
+        ? `${hostOf(searchUrl)} search: says no results`
+        : `${hostOf(searchUrl)} search: page unreadable (JavaScript-rendered)`,
+    "store_search",
+  );
+  return {
+    type: "tool_result",
+    tool_use_id: t.id,
+    content: JSON.stringify({
+      search_url: searchUrl,
+      found_via: via,
+      result: state,
+      meaning: SEARCH_MEANING[state],
+      matching_product_links: matching,
+      page_text_excerpt: d.text.slice(0, 2500),
+    }),
+  };
+}
+
 function collectEvidence(content: Block[], ev: Evidence, usage: RunUsage, pending: Map<string, string>) {
   for (const b of content) {
     if (b.type === "server_tool_use" && b.name === "web_search") {
@@ -481,12 +690,21 @@ function collectEvidence(content: Block[], ev: Evidence, usage: RunUsage, pendin
         }
       } else usage.pageReadsFailed++;
       const url = requested || (ok ? (b.content as { url: string }).url : "");
+      const isSearch = !!url && isStoreSearchUrl(url);
+      const doc = ok ? (b.content as { content?: { title?: string | null; source?: { type?: string; data?: string } } }).content : undefined;
+      const text = doc?.source?.type === "text" ? (doc.source.data ?? "") : "";
+      if (ok) rememberRead(ev, [], doc?.title ?? "", [requested, (b.content as { url: string }).url], isSearch ? "" : text);
+      const searchState = ok && isSearch ? classifySearchPage(text, 0) : null;
       ev.fetchAttempts.push({
         url,
         domain: url ? registrableDomain(url) : null,
         tool: "web_fetch",
+        purpose: isSearch ? "search" : "page",
         ok,
         errorKind: ok ? null : (b.content as { error_code: string }).error_code,
+        httpStatus: null,
+        searchState,
+        notFound: searchState === "no_results",
       });
     }
   }

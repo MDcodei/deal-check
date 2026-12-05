@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit -p .",
     "test:extract": "tsx scripts/test-extractor.ts",
     "test:agent": "tsx scripts/test-agent.ts",
-    "build:debug": "tsc --noEmit -p . && vite build --mode debug"
+    "build:debug": "tsc --noEmit -p . && vite build --mode debug",
+    "test:validate": "tsx scripts/test-validate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

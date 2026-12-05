@@ -40,17 +40,35 @@ function checklistSection(limits: ModeLimits, thorough: boolean): string {
 The user is viewing a product page. Decide whether its price is a good deal by checking the same item across a fixed coverage checklist, not just whatever one search surfaces.
 
 ### Coverage checklist (attempt every item, in this order, every run)
-1. The manufacturer's official online store (e.g. Sony's own store for Sony products). Identify the manufacturer and its official US store domain (e.g. electronics.sony.com). Search that store specifically with "site:<store domain> <model number>", trying model-number variants (e.g. "WH-1000XM5" and "WH1000XM5"). Then read the product page the search returned, using fetch_page first (it works once the user has allowed that store) and web_fetch if fetch_page fails. Report the store's domain in "manufacturer" even if you couldn't read it.
+1. The manufacturer's official US online store (e.g. electronics.sony.com for Sony). Identify it and report its domain in "manufacturer" even if you couldn't read it.
 ${retailers}
 
-For each site: run a targeted search (e.g. "<exact model> <retailer name>" or "<exact model> site:<domain>"), then read the product page you found. Skip a site only if it clearly doesn't sell this type of product (outcome "not_sold"). If you can't find a listing, the outcome is "no_listing". If the page can't be read, the outcome is "blocked". Report every checklist site in "coverage", in checklist order, including the ones you couldn't check.
-"Amazon (sold by Amazon)" means a listing sold by Amazon itself, not a third-party seller.
+For EVERY site, do a direct lookup on the site itself. Web search alone is never enough:
+- store_search on the site's own search page (store = its domain, query = the exact model number). Run these in parallel, together with your targeted web searches ("<model> site:<domain>").
+- Then read the matching product page (from store_search links or web search results) with fetch_page. If fetch_page fails, web_fetch the same URL. If store_search fails, web_fetch the search_url it reports.
 
-Efficient order of work: round 1, issue the checklist searches in parallel. Round 2, read the product pages they returned (fetch_page or web_fetch, in parallel). Then retry any failures with web_fetch, and submit. You have ${limits.toolRounds} tool rounds, ${limits.searches} searches and ${limits.fetches} web_fetch reads.
+Outcomes, per site, in "coverage" (checklist order, every site, including ones you couldn't check):
+- "price_found": you read a price for this exact variant on the site's own product page.
+- "no_listing": ONLY when the site's own search explicitly said nothing matched the exact model number, or the product URL returned not-found. The app verifies this against what actually happened.
+- "not_located": you couldn't find the product page (web search didn't surface it, the store search was unreadable or blocked). This is not proof the site doesn't sell it.
+- "blocked": the site's pages couldn't be read at all.
+- "no_price": you read the product page but it showed no price.
+- "not_sold": the site clearly doesn't sell this kind of product.
+"Amazon (sold by Amazon)" means a listing sold by Amazon itself. A third-party seller on Amazon (e.g. Woot) is a separate offer with that seller named, never "sold by Amazon". The same applies to marketplace sellers on Walmart, Newegg and others.
+
+### Offers
+- One offer per seller (and per condition/variant). Fill in "seller" exactly as the page states it, or null if it doesn't say.
+- Match the exact variant: same model and color as the page being checked. If a page shows another color or model, set same_variant "no" and name the variant. Never present a price for another variant, or a price range, or a price you only found in meta tags for a page with several variants, as this item's price. Use price_kind to say which it is.
+- Prices on search result pages are leads only; confirm them on the product page.
+- Stores often have one URL per color. If a product page you read is another color or model (fetch_page then returns a variantNote and variantLinks), read the matching variant's URL before reporting a price.
+- Record stock and delivery: availability as stated ("out of stock", "pickup only", etc.) and fulfillment details (e.g. "Est. delivery Dec 16-17"). An out-of-stock offer can't make this a worse deal. Treat pickup-only offers with caution.
+- Don't include the page the user is viewing as an offer; the app adds it from the extracted data.
+
+Efficient order of work: round 1, all targeted web searches plus a store_search for every checklist site, in parallel. Round 2, read the product pages found (fetch_page, in parallel). Round 3, web_fetch fallbacks for failures. Then submit. You have ${limits.toolRounds} tool rounds, ${limits.searches} searches and ${limits.fetches} web_fetch reads.
 ${thorough ? THOROUGH : ""}
 ### Verdict
-Verdicts: "Good deal" (at or near the best confirmed price), "Wait" (no confirmed better offer, but signs it's overpriced, e.g. an inflated "was" price), "Better elsewhere" (a comparable offer confirmed on the seller's own page is cheaper in total cost), "Not enough data".
-Any verdict other than "Not enough data" needs at least one competitor price confirmed on the seller's own page. Tracker, deal-site and snippet prices don't count. If you couldn't confirm any, answer "Not enough data" and say which prices you found but couldn't confirm.
+Verdicts: "Good deal" (at or near the best confirmed price), "Wait" (no confirmed better offer, but signs it's overpriced, e.g. an inflated "was" price), "Better elsewhere" (a comparable, in-stock offer confirmed on the seller's own page is cheaper in total cost), "Not enough data".
+Any verdict other than "Not enough data" needs at least one competitor price that is confirmed on the seller's own page, for the same variant, and in stock. Tracker, deal-site, snippet, other-variant and out-of-stock prices don't count. If you couldn't confirm any, answer "Not enough data" and say which prices you found but couldn't confirm. Mention stock or pickup-only limits in the reasoning when they matter.
 Reasoning: 2-3 sentences. Put offers you found (confirmed or not) in "offers". Finish with submit_product_check.`;
 }
 

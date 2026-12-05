@@ -22,6 +22,8 @@ export class FetchPageError extends Error {
   constructor(
     message: string,
     readonly kind: "not_permitted" | "blocked" | "refused" | "timeout" | "http" | "network" | "not_html",
+    /** HTTP status for kind "http" (e.g. 404). */
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -49,7 +51,22 @@ const nullable = (t: "string" | "number") => ({ anyOf: [{ type: t }, { type: "nu
 const OFFER_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["retailer", "price", "currency", "shipping", "url", "label", "seller", "condition", "note"],
+  required: [
+    "retailer",
+    "price",
+    "currency",
+    "shipping",
+    "url",
+    "label",
+    "seller",
+    "condition",
+    "note",
+    "variant",
+    "same_variant",
+    "price_kind",
+    "availability",
+    "fulfillment",
+  ],
   properties: {
     retailer: { type: "string", description: "Retailer name, e.g. 'Best Buy'." },
     price: { ...nullable("number"), description: "Item price as seen in the source. null if not found." },
@@ -63,9 +80,35 @@ const OFFER_SCHEMA = {
       type: "string",
       enum: ["verified on page", "fetched from retailer page", "from third-party tracker", "from search snippet"],
     },
-    seller: { ...nullable("string"), description: "Seller name if stated (e.g. third-party marketplace seller)." },
+    seller: {
+      ...nullable("string"),
+      description:
+        "Who actually sells it, as stated on the page (e.g. 'Amazon.com', 'Woot', 'Best Buy'). null if the page doesn't say.",
+    },
     condition: { ...nullable("string"), description: "new / used / refurbished / open-box, if stated." },
-    note: { ...nullable("string"), description: "Short caveat, e.g. 'bundle', 'different color'." },
+    note: { ...nullable("string"), description: "Short caveat, e.g. 'bundle'." },
+    variant: { ...nullable("string"), description: "Variant shown at the source: color, model, capacity (e.g. 'Black')." },
+    same_variant: {
+      type: "string",
+      enum: ["yes", "no", "unknown"],
+      description: "Is this the same variant (model and color) as the product being checked?",
+    },
+    price_kind: {
+      type: "string",
+      enum: ["single price", "price range", "metadata only"],
+      description:
+        "'single price': one displayed price for this exact variant. 'price range': several prices or a from-to range. " +
+        "'metadata only': found only in meta tags / structured data, not the visible price.",
+    },
+    availability: {
+      type: "string",
+      enum: ["in stock", "out of stock", "pickup only", "limited stock", "preorder", "unknown"],
+      description: "As stated by the source. 'out of stock' if it can't currently be bought for delivery or pickup.",
+    },
+    fulfillment: {
+      ...nullable("string"),
+      description: "Delivery or pickup details as stated, e.g. 'Est. delivery Dec 16-17' or 'pickup today only'.",
+    },
   },
 } as const;
 
@@ -104,7 +147,7 @@ export const SUBMIT_PRODUCT_CHECK: Tool = {
             domain: nullable("string"),
             outcome: {
               type: "string",
-              enum: ["price_found", "blocked", "no_listing", "not_sold", "no_price", "not_attempted"],
+              enum: ["price_found", "blocked", "no_listing", "not_located", "not_sold", "no_price", "not_attempted"],
             },
             price: nullable("number"),
             currency: nullable("string"),
@@ -173,6 +216,26 @@ export const FETCH_PAGE: Tool = {
   },
 };
 
+export const STORE_SEARCH: Tool = {
+  name: "store_search",
+  description:
+    "Look a product up directly on a store's own site search (the manufacturer's store or a retailer), from the " +
+    "user's browser. Returns the search URL used, whether the page showed results, explicitly said nothing was " +
+    "found, or was unreadable (e.g. rendered by JavaScript or blocked), plus links to matching product pages. " +
+    "Then read the matching product page with fetch_page (or web_fetch if that fails). If store_search itself fails, " +
+    "call web_fetch on the search_url it reports.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["store", "query"],
+    properties: {
+      store: { type: "string", description: "The store's domain, e.g. 'electronics.sony.com' or 'bestbuy.com'." },
+      query: { type: "string", description: "Model number or short product name, e.g. 'WH-1000XM5'." },
+    },
+  },
+};
+
 export const GET_PRICE_HISTORY: Tool = {
   name: "get_price_history",
   description:
@@ -234,7 +297,7 @@ export interface ModeLimits {
 
 export function limitsFor(mode: AgentMode, thorough: boolean): ModeLimits {
   if (mode === "research") return { toolRounds: 8, searches: 10, fetches: 10 };
-  return thorough ? { toolRounds: 14, searches: 26, fetches: 24 } : { toolRounds: 8, searches: 14, fetches: 14 };
+  return thorough ? { toolRounds: 14, searches: 26, fetches: 24 } : { toolRounds: 10, searches: 14, fetches: 14 };
 }
 
 export function serverTools(limits: ModeLimits): Tool[] {
@@ -260,6 +323,7 @@ export function toolsFor(mode: AgentMode, limits: ModeLimits): Tool[] {
   return [
     ...serverTools(limits),
     FETCH_PAGE,
+    ...(mode === "product_check" ? [STORE_SEARCH] : []),
     GET_PRICE_HISTORY,
     GET_PREFERENCES,
     UPDATE_PREFERENCES,
