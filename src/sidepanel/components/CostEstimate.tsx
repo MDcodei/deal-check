@@ -14,6 +14,7 @@ const INITIAL_RANGE: Record<RunKind, [number, number]> = {
   product_check: [0.1, 0.45],
   product_check_thorough: [0.3, 0.8],
   research: [0.1, 0.3],
+  shop: [0.15, 0.6],
 };
 
 export function estimateText(costs: number[], kind: RunKind): { text: string; high: number } {

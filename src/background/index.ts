@@ -17,6 +17,7 @@ import {
   setPreferences,
 } from "../shared/storage";
 import { AGENT_PORT, type PanelToWorker, type WorkerToPanel } from "../shared/messages";
+import { registerShopPort } from "./shop/port";
 
 // Clicking the toolbar icon opens the side panel.
 chrome.runtime.onInstalled.addListener(() => {
@@ -107,3 +108,5 @@ chrome.runtime.onConnect.addListener((port) => {
     }
   });
 });
+
+registerShopPort(checkBudget);

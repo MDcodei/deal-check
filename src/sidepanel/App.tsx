@@ -8,12 +8,11 @@ import { ProductCard, ProductSkeleton } from "./components/ProductCard";
 import { ProductCheckView, RunCost } from "./components/ResultView";
 import { Progress } from "./components/Progress";
 import { CheckForm } from "./components/CheckForm";
-import { Header } from "./components/Header";
 import { VerdictSkeleton } from "./components/VerdictCard";
 import { useColorFlexible } from "../shared/useColorFlexible";
 import { useAgentRun } from "./useAgentRun";
 
-export function App() {
+export function App({ hidden }: { hidden: boolean }) {
   const [extract, setExtract] = useState<ExtractResponse | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [checked, setChecked] = useState<ExtractedProduct | null>(null);
@@ -87,8 +86,7 @@ export function App() {
   const errorNeedsSettings = state.error && ["auth", "no_key", "budget"].includes(state.error.code);
 
   return (
-    <div className="panel">
-      <Header spent={spend?.usd ?? null} cap={cap} />
+    <div className="check" hidden={hidden}>
 
       {hasKey === false && (
         <section className="card state">

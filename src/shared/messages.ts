@@ -4,6 +4,7 @@
 
 import type { AgentResult, ExtractedProduct, RunUsage, TraceEvent } from "./types";
 import type { PageDigest } from "./pageDigest";
+import type { ActivityEntry, CartOutcome, ShopTurn } from "./shop/types";
 
 export const AGENT_PORT = "agent";
 
@@ -29,3 +30,20 @@ export interface DigestRequest {
   url: string;
 }
 export type DigestResponse = { ok: true; digest: PageDigest } | { ok: false; error: string };
+
+// --- Shopping agent (port "shop") ---------------------------------------------
+
+export const SHOP_PORT = "shop";
+
+export type PanelToShop =
+  | { type: "SHOP_RUN"; goal: string; history: ShopTurn[] }
+  | { type: "DECIDE"; id: string; approve: boolean }
+  | { type: "CANCEL" }
+  | { type: "PING" };
+
+export type ShopToPanel =
+  | { type: "ACTIVITY"; entry: ActivityEntry }
+  | { type: "TEXT"; text: string; at: number }
+  | { type: "APPROVAL"; entry: ActivityEntry }
+  | { type: "DONE"; status: string; summary: string; cartUrl: string | null; usage: RunUsage; cart: CartOutcome[] }
+  | { type: "ERROR"; code: string; message: string; usage?: RunUsage };

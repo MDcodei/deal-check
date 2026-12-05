@@ -77,7 +77,7 @@ export class AgentError extends Error {
   }
 }
 
-function emptyUsage(): RunUsage {
+export function emptyUsage(): RunUsage {
   return {
     inputTokens: 0,
     outputTokens: 0,
@@ -109,7 +109,7 @@ function hostOf(u: unknown): string {
   }
 }
 
-function mapError(e: unknown): AgentError {
+export function mapError(e: unknown): AgentError {
   if (e instanceof AgentError) return e;
   if (e instanceof Anthropic.APIUserAbortError) return new AgentError("Stopped.", "aborted");
   if (e instanceof Anthropic.APIConnectionTimeoutError)

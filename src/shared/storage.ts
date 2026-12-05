@@ -3,6 +3,7 @@
 
 import type { PriceObservation, Preferences, TrackedItem } from "./types";
 import { emptyPreferences } from "./prefs";
+import { DEFAULT_SHOP_SETTINGS, type ActivityEntry, type CartIntent, type CartOutcome, type ShopSettings } from "./shop/types";
 
 // Keep in sync with manifest.config.ts host_permissions.
 export const DEFAULT_RETAILERS = [
@@ -15,7 +16,9 @@ export const DEFAULT_RETAILERS = [
   "costco.com",
   "adorama.com",
 ];
-export const DEFAULT_MONTHLY_CAP_USD = 5;
+export const DEFAULT_MONTHLY_CAP_USD = 10;
+/** Presets offered in Settings. */
+export const MONTHLY_CAP_PRESETS = [5, 10, 20, 50];
 
 export interface Settings {
   monthlyCapUsd: number;
@@ -26,6 +29,20 @@ export interface Settings {
    * the verdict (clearly labeled). Off by default.
    */
   colorFlexible: boolean;
+  /** Shopping agent capabilities, approvals and limits. */
+  shop: ShopSettings;
+}
+
+/** One finished shopping task, for the activity history in Settings. */
+export interface ShopTaskRecord {
+  id: string;
+  goal: string;
+  startedAt: number;
+  endedAt: number;
+  status: string;
+  summary: string;
+  costUsd: number;
+  activity: ActivityEntry[];
 }
 
 export interface Spend {
@@ -45,9 +62,14 @@ interface Schema {
   tracked: TrackedItem[];
   /** Costs (USD) of recent completed runs per run kind, newest last. */
   runStats: Partial<Record<RunKind, number[]>>;
+  shopHistory: ShopTaskRecord[];
+  /** A cart add paused for sign-in; resumed when the user returns to the retailer. */
+  pendingCart: CartIntent | null;
+  /** Latest cart outcome, shown in the panel until dismissed. */
+  lastCartOutcome: CartOutcome | null;
 }
 
-export type RunKind = "product_check" | "product_check_thorough" | "research";
+export type RunKind = "product_check" | "product_check_thorough" | "research" | "shop";
 
 async function get<K extends keyof Schema>(key: K): Promise<Schema[K] | undefined> {
   const r = await chrome.storage.local.get(key);
@@ -75,6 +97,7 @@ export async function getSettings(): Promise<Settings> {
     monthlyCapUsd: s?.monthlyCapUsd ?? DEFAULT_MONTHLY_CAP_USD,
     retailers: s?.retailers ?? DEFAULT_RETAILERS,
     colorFlexible: s?.colorFlexible ?? false,
+    shop: { ...DEFAULT_SHOP_SETTINGS, ...(s?.shop ?? {}) },
   };
 }
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -139,3 +162,20 @@ export async function recordRunCost(kind: RunKind, usd: number): Promise<void> {
 export async function getRunCosts(kind: RunKind): Promise<number[]> {
   return (await get("runStats"))?.[kind] ?? [];
 }
+
+// --- Shopping tasks -------------------------------------------------------------
+
+const MAX_HISTORY = 30;
+
+export async function getShopHistory(): Promise<ShopTaskRecord[]> {
+  return (await get("shopHistory")) ?? [];
+}
+export async function addShopHistory(rec: ShopTaskRecord): Promise<void> {
+  await set("shopHistory", [...(await getShopHistory()), rec].slice(-MAX_HISTORY));
+}
+export const clearShopHistory = () => chrome.storage.local.remove(["shopHistory", "lastCartOutcome"]);
+
+export const getPendingCart = async () => (await get("pendingCart")) ?? null;
+export const setPendingCart = (i: CartIntent | null) => set("pendingCart", i);
+export const getLastCartOutcome = async () => (await get("lastCartOutcome")) ?? null;
+export const setLastCartOutcome = (o: CartOutcome | null) => set("lastCartOutcome", o);

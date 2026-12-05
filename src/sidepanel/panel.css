@@ -209,3 +209,36 @@
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* a closed Collapse shouldn't add its flex gap */
 .card > .collapse[data-open="false"] { margin-top: calc(-1 * var(--space-3)); }
+
+/* ---- tabs ---- */
+.tabs { display: inline-flex; background: var(--color-surface-2); border-radius: var(--radius-full); padding: 2px; margin-left: var(--space-2); }
+.tabs button { border: 0; background: transparent; border-radius: var(--radius-full); padding: 3px 10px; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-text-3); }
+.tabs button[aria-selected="true"] { background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-sm); }
+
+/* ---- shop chat ---- */
+.shop { display: flex; flex-direction: column; gap: var(--space-4); }
+.shop[hidden], .check[hidden] { display: none; }
+.check { display: flex; flex-direction: column; gap: var(--space-4); }
+.examples { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
+.example { text-align: left; border: 1px solid var(--color-border); background: var(--color-surface); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--color-text-2); }
+.example:hover { border-color: var(--color-border-strong); color: var(--color-text); }
+.chat { display: flex; flex-direction: column; gap: var(--space-3); }
+.bubble { max-width: 92%; padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); font-size: var(--text-sm); white-space: pre-wrap; animation: rise var(--dur) var(--ease) both; }
+.bubble.user { align-self: flex-end; background: var(--color-accent); color: var(--color-accent-contrast); border-bottom-right-radius: var(--radius-sm); }
+.bubble.agent { align-self: flex-start; background: var(--color-surface); border: 1px solid var(--color-border); border-bottom-left-radius: var(--radius-sm); }
+.act { display: grid; grid-template-columns: 18px 1fr; gap: var(--space-3); font-size: var(--text-xs); color: var(--color-text-2); padding: 0 var(--space-2); animation: rise var(--dur) var(--ease) both; }
+.act.write .act-summary { color: var(--color-text); font-weight: var(--weight-medium); }
+.act-summary { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.act-detail { color: var(--color-text-3); overflow-wrap: anywhere; }
+.approval { border-color: color-mix(in srgb, var(--color-wait) 45%, var(--color-border)); display: flex; flex-direction: column; gap: var(--space-2); }
+.handoff { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+.handoff.ok { border-color: color-mix(in srgb, var(--color-good) 40%, var(--color-border)); }
+.handoff-head { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); }
+.handoff.ok .handoff-head { color: var(--color-good); }
+.handoff p { font-size: var(--text-sm); }
+.thinking { display: flex; align-items: center; gap: var(--space-3); }
+.stop { padding: 4px 10px; font-size: var(--text-xs); }
+.composer { position: sticky; bottom: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); box-shadow: var(--shadow-md); }
+.composer textarea { resize: vertical; min-height: 44px; }
+.composer-row { display: flex; align-items: center; gap: var(--space-3); }
+.composer-row .estimate { flex: 1; display: flex; flex-direction: column; }
