@@ -1,6 +1,7 @@
 import type { Offer, ProductCheckResult, RunUsage } from "../../shared/types";
 import { formatUsd } from "../../shared/pricing";
 import { LabelPill, Money, SafeLink, hostOf } from "./bits";
+import { CheckedList } from "./CheckedList";
 
 const VERDICT_CLASS: Record<ProductCheckResult["verdict"], string> = {
   "Good deal": "verdict verdict-good",
@@ -15,9 +16,11 @@ export function ProductCheckView({ result }: { result: ProductCheckResult }) {
       <div className={VERDICT_CLASS[result.verdict]}>{result.verdict}</div>
       {result.verdictNote && <p className="verdict-note">{result.verdictNote}</p>}
       <p className="reasoning">{result.reasoning}</p>
+      {result.historyNote && <p className="history-note muted">{result.historyNote}</p>}
       {result.warnings.length > 0 && <Warnings items={result.warnings} />}
-      <h3>Offers found</h3>
+      <h3>Offers found{result.thorough ? " (thorough)" : ""}</h3>
       <OffersTable offers={result.offers} />
+      <CheckedList entries={result.checked} />
     </section>
   );
 }

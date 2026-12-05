@@ -28,7 +28,7 @@ export function useAgentRun(onFinished?: () => void) {
   useEffect(() => cleanup, [cleanup]);
 
   const start = useCallback(
-    (mode: "product_check" | "research", userText: string, page: ExtractedProduct | null) => {
+    (mode: "product_check" | "research", userText: string, page: ExtractedProduct | null, thorough = false) => {
       cleanup();
       setState({ ...idle, running: true });
       const port = chrome.runtime.connect({ name: AGENT_PORT });
@@ -50,7 +50,7 @@ export function useAgentRun(onFinished?: () => void) {
         cleanup();
       });
       const send = (m: PanelToWorker) => port.postMessage(m);
-      send({ type: "RUN", mode, userText, page });
+      send({ type: "RUN", mode, userText, page, thorough });
       // Keep the MV3 service worker alive during long runs.
       pingRef.current = window.setInterval(() => send({ type: "PING" }), 20_000);
     },

@@ -61,7 +61,7 @@ const OFFER_SCHEMA = {
     url: { type: "string", description: "Exact URL the price came from." },
     label: {
       type: "string",
-      enum: ["verified on page", "fetched from retailer page", "from search snippet"],
+      enum: ["verified on page", "fetched from retailer page", "from third-party tracker", "from search snippet"],
     },
     seller: { ...nullable("string"), description: "Seller name if stated (e.g. third-party marketplace seller)." },
     condition: { ...nullable("string"), description: "new / used / refurbished / open-box, if stated." },
@@ -77,12 +77,42 @@ export const SUBMIT_PRODUCT_CHECK: Tool = {
   input_schema: {
     type: "object",
     additionalProperties: false,
-    required: ["verdict", "reasoning", "offers", "warnings"],
+    required: ["verdict", "reasoning", "offers", "warnings", "manufacturer", "coverage"],
     properties: {
       verdict: { type: "string", enum: ["Good deal", "Wait", "Better elsewhere", "Not enough data"] },
       reasoning: { type: "string", description: "2-3 sentences explaining the verdict." },
       offers: { type: "array", items: OFFER_SCHEMA, description: "Alternative offers for the same item." },
       warnings: { type: "array", items: { type: "string" } },
+      manufacturer: {
+        type: "object",
+        additionalProperties: false,
+        required: ["name", "domain"],
+        properties: {
+          name: { type: "string", description: "Brand / manufacturer, e.g. 'Sony'." },
+          domain: { ...nullable("string"), description: "Domain of its official US store, e.g. 'electronics.sony.com'." },
+        },
+      },
+      coverage: {
+        type: "array",
+        description: "One entry per checklist site (manufacturer first, then the retailers in order).",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["site", "domain", "outcome", "price", "currency", "url", "note"],
+          properties: {
+            site: { type: "string" },
+            domain: nullable("string"),
+            outcome: {
+              type: "string",
+              enum: ["price_found", "blocked", "no_listing", "not_sold", "no_price", "not_attempted"],
+            },
+            price: nullable("number"),
+            currency: nullable("string"),
+            url: { ...nullable("string"), description: "Page the price or outcome came from." },
+            note: { type: "string", description: "What you tried and what happened, briefly." },
+          },
+        },
+      },
     },
   },
 };
@@ -196,28 +226,39 @@ export const UPDATE_PREFERENCES: Tool = {
 
 // --- Server tools (run on Anthropic's side) --------------------------------
 
-export function serverTools(): Tool[] {
+export interface ModeLimits {
+  toolRounds: number;
+  searches: number;
+  fetches: number;
+}
+
+export function limitsFor(mode: AgentMode, thorough: boolean): ModeLimits {
+  if (mode === "research") return { toolRounds: 8, searches: 10, fetches: 10 };
+  return thorough ? { toolRounds: 14, searches: 26, fetches: 24 } : { toolRounds: 8, searches: 14, fetches: 14 };
+}
+
+export function serverTools(limits: ModeLimits): Tool[] {
   return [
     {
       type: "web_search_20260318",
       name: "web_search",
-      max_uses: 6,
+      max_uses: limits.searches,
       user_location: { type: "approximate", country: "US" },
     },
     {
       type: "web_fetch_20260318",
       name: "web_fetch",
-      max_uses: 6,
+      max_uses: limits.fetches,
       // Prices change quickly; always fetch a fresh copy.
       use_cache: false,
-      max_content_tokens: 12000,
+      max_content_tokens: 10000,
     },
   ];
 }
 
-export function toolsFor(mode: AgentMode): Tool[] {
+export function toolsFor(mode: AgentMode, limits: ModeLimits): Tool[] {
   return [
-    ...serverTools(),
+    ...serverTools(limits),
     FETCH_PAGE,
     GET_PRICE_HISTORY,
     GET_PREFERENCES,

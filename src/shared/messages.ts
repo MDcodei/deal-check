@@ -8,7 +8,7 @@ import type { PageDigest } from "./pageDigest";
 export const AGENT_PORT = "agent";
 
 export type PanelToWorker =
-  | { type: "RUN"; mode: "product_check" | "research"; userText: string; page: ExtractedProduct | null }
+  | { type: "RUN"; mode: "product_check" | "research"; userText: string; page: ExtractedProduct | null; thorough?: boolean }
   | { type: "CANCEL" }
   | { type: "PING" };
 

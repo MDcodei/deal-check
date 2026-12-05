@@ -8,6 +8,7 @@ import type { ExtractedProduct } from "../shared/types";
 import { ProductCard } from "./components/ProductCard";
 import { ProductCheckView, RunCost } from "./components/ResultView";
 import { Trace } from "./components/Trace";
+import { CostEstimate } from "./components/CostEstimate";
 import { useAgentRun } from "./useAgentRun";
 
 export function App() {
@@ -15,6 +16,7 @@ export function App() {
   const [extracting, setExtracting] = useState(false);
   const [checked, setChecked] = useState<ExtractedProduct | null>(null);
   const [note, setNote] = useState("");
+  const [thorough, setThorough] = useState(false);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [spend, setSpend] = useState<Spend | null>(null);
   const [cap, setCap] = useState<number | null>(null);
@@ -70,7 +72,7 @@ export function App() {
   const onCheck = () => {
     if (!product) return;
     setChecked(product);
-    start("product_check", note.trim(), product);
+    start("product_check", note.trim(), product, thorough);
   };
 
   const onNewCheck = () => {
@@ -130,9 +132,17 @@ export function App() {
             onChange={(e) => setNote(e.target.value)}
             maxLength={300}
           />
+          <label className="toggle small">
+            <input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} />
+            Thorough: also check refurbished/open-box, bundles and coupon pricing (slower, costs more)
+          </label>
+          <CostEstimate
+            kind={thorough ? "product_check_thorough" : "product_check"}
+            remaining={spend && cap !== null ? cap - spend.usd : null}
+          />
           <div className="row">
             <button className="primary" onClick={onCheck} disabled={!hasKey || overCap}>
-              Check this deal
+              {thorough ? "Check thoroughly" : "Check this deal"}
             </button>
             <button className="secondary" onClick={refreshExtract} disabled={extracting}>
               Re-scan page

@@ -16,6 +16,7 @@ export function Money({ value, currency }: { value: number; currency: string | n
 const PILL_CLASS: Record<PriceLabel, string> = {
   "verified on page": "pill pill-verified",
   "fetched from retailer page": "pill pill-fetched",
+  "from third-party tracker": "pill pill-tracker",
   "from search snippet": "pill pill-snippet",
 };
 

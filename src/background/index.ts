@@ -13,6 +13,7 @@ import {
   getPriceHistory,
   getSettings,
   getSpend,
+  recordRunCost,
   setPreferences,
 } from "../shared/storage";
 import { AGENT_PORT, type PanelToWorker, type WorkerToPanel } from "../shared/messages";
@@ -80,7 +81,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       await checkBudget();
       const out = await runAgent(
-        { mode: msg.mode, userText: msg.userText, page: msg.page },
+        { mode: msg.mode, userText: msg.userText, page: msg.page, thorough: msg.thorough },
         {
           apiKey,
           tools: extensionTools,
@@ -93,6 +94,10 @@ chrome.runtime.onConnect.addListener((port) => {
         },
       );
       await addSpend(0, true);
+      await recordRunCost(
+        msg.mode === "research" ? "research" : msg.thorough ? "product_check_thorough" : "product_check",
+        out.usage.costUsd,
+      );
       post({ type: "RESULT", result: out.result, usage: out.usage });
     } catch (e) {
       const err = e instanceof AgentError ? e : new AgentError((e as Error).message, "api");

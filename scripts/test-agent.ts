@@ -66,7 +66,9 @@ const deps: ToolDeps = {
 };
 
 async function main() {
-  const [mode, ...rest] = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  const thorough = argv.includes("--thorough");
+  const [mode, ...rest] = argv.filter((a) => a !== "--thorough");
   const arg = rest.join(" ");
   if (!arg || (mode !== "research" && mode !== "check")) {
     console.error('Usage: research "<goal>" | check <product-url>');
@@ -87,7 +89,7 @@ async function main() {
   const t0 = Date.now();
   try {
     const out = await runAgent(
-      { mode: mode === "check" ? "product_check" : "research", userText: mode === "research" ? arg : "", page },
+      { mode: mode === "check" ? "product_check" : "research", userText: mode === "research" ? arg : "", page, thorough },
       {
         apiKey: loadKey(),
         tools: deps,

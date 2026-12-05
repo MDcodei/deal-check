@@ -9,7 +9,8 @@
 //   validated and evidence-checked before it's returned.
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { AgentResult, ExtractedProduct, RunUsage, TraceEvent } from "../../shared/types";
+import type { AgentResult, ExtractedProduct, PriceObservation, RunUsage, TraceEvent } from "../../shared/types";
+import { CHECKLIST, registrableDomain } from "../../shared/checklist";
 import { MODEL, costOf } from "../../shared/pricing";
 import { buildSystemPrompt } from "./systemPrompt";
 import {
@@ -18,11 +19,10 @@ import {
   type ToolDeps,
   FetchPageError,
   SUBMIT_TOOL_NAMES,
+  limitsFor,
   toolsFor,
 } from "./tools";
 import { type Evidence, ValidationError, finalizeResult, urlKey } from "./validate";
-
-export const MAX_TOOL_ROUNDS = 8;
 
 type Msg = Anthropic.Beta.BetaMessageParam;
 type Block = Anthropic.Beta.BetaContentBlock;
@@ -34,6 +34,8 @@ export interface RunInput {
   userText: string;
   /** Product data extracted from the page being viewed (product_check only). */
   page?: ExtractedProduct | null;
+  /** Thorough product check: refurb/open-box, bundles, coupons; higher limits. */
+  thorough?: boolean;
 }
 
 export interface LoopDeps {
@@ -85,6 +87,17 @@ function emptyUsage(): RunUsage {
   };
 }
 
+/** "bestbuy.com/product/sony-wh-1000xm5…" for traces. */
+function shortUrl(u: string): string {
+  try {
+    const x = new URL(u);
+    const s = x.hostname.replace(/^www\./, "") + x.pathname;
+    return s.length > 60 ? `${s.slice(0, 60)}…` : s;
+  } catch {
+    return u || "page";
+  }
+}
+
 function hostOf(u: unknown): string {
   try {
     return new URL(String(u)).hostname.replace(/^www\./, "");
@@ -113,7 +126,15 @@ function mapError(e: unknown): AgentError {
   return new AgentError(`Unexpected error: ${(e as Error)?.message ?? String(e)}`, "api");
 }
 
-function firstUserMessage(input: RunInput): string {
+function historyLine(history: PriceObservation[]): string {
+  if (!history.length) return "Price history recorded by this extension for this product: none yet.";
+  return (
+    "Price history recorded by this extension for this product:\n" +
+    history.map((o) => `- ${new Date(o.at).toISOString().slice(0, 10)}: ${o.price} ${o.currency ?? ""} (${o.label})`).join("\n")
+  );
+}
+
+function firstUserMessage(input: RunInput, history: PriceObservation[]): string {
   if (input.mode === "research") return input.userText;
   const p = input.page;
   const pageData = p
@@ -145,8 +166,8 @@ function firstUserMessage(input: RunInput): string {
     pageData,
     "```",
     p?.price == null ? "No price could be extracted from the page; don't invent one." : "",
-    p?.brand ? `Also check ${p.brand}'s own online store for a confirmed price if it sells this item directly.` : "",
-    "Is this a good deal? Find the same item at other retailers.",
+    historyLine(history),
+    "Is this a good deal? Work through the full coverage checklist, in order.",
     input.userText ? `My note: ${input.userText}` : "",
   ]
     .filter(Boolean)
@@ -182,20 +203,44 @@ async function run(
     timeout: 5 * 60 * 1000,
   });
 
+  const thorough = input.mode === "product_check" && !!input.thorough;
+  const limits = limitsFor(input.mode, thorough);
   const prefs = await deps.tools.getPreferences();
-  const system = buildSystemPrompt(input.mode, prefs);
-  const tools = toolsFor(input.mode);
+  const system = buildSystemPrompt(input.mode, prefs, limits, thorough);
+  const tools = toolsFor(input.mode, limits);
   const submitName = input.mode === "product_check" ? "submit_product_check" : "submit_research";
 
-  const evidence: Evidence = { page: input.page ?? null, fetchedUrls: new Set(), searchUrls: new Set(), prefs };
-  const messages: Msg[] = [{ role: "user", content: firstUserMessage(input) }];
+  // Read this extension's own price history up front so it's always "checked".
+  let history: PriceObservation[] | null = null;
+  if (input.mode === "product_check" && input.page) {
+    const urls = [...new Set([input.page.canonicalUrl, input.page.url].filter(Boolean) as string[])];
+    history = (await Promise.all(urls.map((u) => deps.tools.getPriceHistory(u)))).flat();
+  }
+
+  const evidence: Evidence = {
+    page: input.page ?? null,
+    prefs,
+    fetchedUrls: new Set(),
+    searchUrls: new Set(),
+    searchQueries: [],
+    fetchAttempts: [],
+    history,
+    thorough,
+  };
+  const pendingWebFetch = new Map<string, string>(); // server_tool_use id → url
+  const messages: Msg[] = [{ role: "user", content: firstUserMessage(input, history ?? []) }];
   let containerId: string | undefined;
   let toolRounds = 0;
   let requests = 0;
   let nudged = false;
-  const maxRequests = MAX_TOOL_ROUNDS + 3; // tool rounds + pause_turn slack + final submit
+  // tool rounds + slack for pause_turn resumes (many parallel server tools) + final submit
+  const maxRequests = limits.toolRounds + 8;
 
-  trace(input.mode === "research" ? "Planning research…" : "Checking this product…");
+  trace(
+    input.mode === "research"
+      ? "Planning research…"
+      : `Checking this product${thorough ? " (thorough)" : ""}: manufacturer store + ${CHECKLIST.length} retailers…`,
+  );
 
   while (true) {
     if (deps.signal?.aborted) throw new AgentError("Stopped.", "aborted");
@@ -216,7 +261,7 @@ async function run(
       },
       { signal: deps.signal },
     );
-    stream.on("contentBlock", (b) => traceBlock(b, trace));
+    stream.on("contentBlock", (b) => traceBlock(b, trace, pendingWebFetch));
 
     const msg = await stream.finalMessage();
 
@@ -231,7 +276,7 @@ async function run(
     usage.costUsd += cost;
     await deps.recordCost(cost);
 
-    collectEvidence(msg.content, evidence, usage);
+    collectEvidence(msg.content, evidence, usage, pendingWebFetch);
     if (msg.container?.id) containerId = msg.container.id;
     messages.push({ role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] });
 
@@ -253,7 +298,7 @@ async function run(
     }
 
     const truncated = msg.stop_reason === "max_tokens";
-    const lastRound = toolRounds >= MAX_TOOL_ROUNDS;
+    const lastRound = toolRounds >= limits.toolRounds;
     const results: ToolResult[] = [];
     let validationFailed = false;
 
@@ -275,17 +320,16 @@ async function run(
 
     const others = toolUses.filter((t) => t !== submit || truncated);
     if (others.length) toolRounds++;
-    const executed = await Promise.all(
-      others.map(async (t): Promise<ToolResult> => {
-        if (truncated) return errorResult(t.id, "Your output was cut off (max_tokens). Please retry more concisely.");
-        if (lastRound) return errorResult(t.id, `Tool limit reached. Call ${submitName} now with what you have.`);
-        return executeClientTool(t, deps, evidence, trace, usage);
-      }),
-    );
+    // At most FETCH_CONCURRENCY page fetches at a time, to be polite to retailers.
+    const executed = await mapLimit(others, FETCH_CONCURRENCY, async (t): Promise<ToolResult> => {
+      if (truncated) return errorResult(t.id, "Your output was cut off (max_tokens). Please retry more concisely.");
+      if (lastRound) return errorResult(t.id, `Tool limit reached. Call ${submitName} now with what you have.`);
+      return executeClientTool(t, deps, evidence, trace, usage);
+    });
     results.push(...executed);
 
     const content: Anthropic.Beta.BetaContentBlockParam[] = [...results];
-    const remaining = MAX_TOOL_ROUNDS - toolRounds;
+    const remaining = limits.toolRounds - toolRounds;
     if (remaining <= 1 || validationFailed) {
       content.push({
         type: "text",
@@ -297,6 +341,21 @@ async function run(
     }
     messages.push({ role: "user", content });
   }
+}
+
+const FETCH_CONCURRENCY = 2;
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 function errorResult(id: string, message: string): ToolResult {
@@ -324,8 +383,16 @@ async function executeClientTool(
           d = await deps.tools.fetchPage(url);
         } catch (e) {
           usage.pageReadsFailed++;
+          ev.fetchAttempts.push({
+            url,
+            domain: registrableDomain(url),
+            tool: "fetch_page",
+            ok: false,
+            errorKind: e instanceof FetchPageError ? e.kind : "error",
+          });
           throw e;
         }
+        ev.fetchAttempts.push({ url, domain: registrableDomain(url), tool: "fetch_page", ok: true, errorKind: null });
         const key = urlKey(d.url);
         if (key) ev.fetchedUrls.add(key);
         const reqKey = urlKey(url);
@@ -391,27 +458,57 @@ async function executeClientTool(
   }
 }
 
-function collectEvidence(content: Block[], ev: Evidence, usage: RunUsage) {
+function collectEvidence(content: Block[], ev: Evidence, usage: RunUsage, pending: Map<string, string>) {
   for (const b of content) {
-    if (b.type === "server_tool_use" && b.name === "web_fetch") usage.pageReadsAttempted++;
-    if (b.type === "web_fetch_tool_result" && b.content.type !== "web_fetch_result") usage.pageReadsFailed++;
-    if (b.type === "web_search_tool_result" && Array.isArray(b.content)) {
+    if (b.type === "server_tool_use" && b.name === "web_search") {
+      const q = (b.input as { query?: unknown }).query;
+      if (typeof q === "string") ev.searchQueries.push(q);
+    } else if (b.type === "server_tool_use" && b.name === "web_fetch") {
+      usage.pageReadsAttempted++;
+      pending.set(b.id, String((b.input as { url?: unknown }).url ?? ""));
+    } else if (b.type === "web_search_tool_result" && Array.isArray(b.content)) {
       for (const r of b.content) {
         const k = urlKey(r.url);
         if (k) ev.searchUrls.add(k);
       }
-    } else if (b.type === "web_fetch_tool_result" && b.content.type === "web_fetch_result") {
-      const k = urlKey(b.content.url);
-      if (k) ev.fetchedUrls.add(k);
+    } else if (b.type === "web_fetch_tool_result") {
+      const requested = pending.get(b.tool_use_id) ?? "";
+      const ok = b.content.type === "web_fetch_result";
+      if (ok) {
+        for (const u of [requested, (b.content as { url: string }).url]) {
+          const k = u ? urlKey(u) : null;
+          if (k) ev.fetchedUrls.add(k);
+        }
+      } else usage.pageReadsFailed++;
+      const url = requested || (ok ? (b.content as { url: string }).url : "");
+      ev.fetchAttempts.push({
+        url,
+        domain: url ? registrableDomain(url) : null,
+        tool: "web_fetch",
+        ok,
+        errorKind: ok ? null : (b.content as { error_code: string }).error_code,
+      });
     }
   }
 }
 
-function traceBlock(b: Block, trace: (text: string, tool?: string) => void) {
+const WEB_FETCH_ERRORS: Record<string, string> = {
+  url_not_in_prior_context: "skipped: URL wasn't from search results",
+  url_not_allowed: "site doesn't allow Anthropic's fetcher",
+  url_not_accessible: "page not accessible",
+  too_many_requests: "rate limited",
+  max_uses_exceeded: "read limit reached",
+  unsupported_content_type: "not a web page",
+};
+
+function traceBlock(b: Block, trace: (text: string, tool?: string) => void, pending: Map<string, string>) {
   switch (b.type) {
     case "server_tool_use":
       if (b.name === "web_search") trace(`Searching "${String((b.input as { query?: string }).query ?? "")}"…`, "web_search");
-      else if (b.name === "web_fetch") trace(`Reading ${hostOf((b.input as { url?: string }).url)}…`, "web_fetch");
+      else if (b.name === "web_fetch") {
+        pending.set(b.id, String((b.input as { url?: string }).url ?? ""));
+        trace(`Reading ${hostOf((b.input as { url?: string }).url)} (via Anthropic)…`, "web_fetch");
+      }
       break;
     case "web_search_tool_result":
       if (Array.isArray(b.content)) trace(`Found ${b.content.length} results`, "web_search");
@@ -419,7 +516,10 @@ function traceBlock(b: Block, trace: (text: string, tool?: string) => void) {
       break;
     case "web_fetch_tool_result":
       if (b.content.type === "web_fetch_result") trace(`Read ${hostOf(b.content.url)}`, "web_fetch");
-      else trace(`Couldn't read page (${b.content.error_code})`, "web_fetch");
+      else {
+        const where = shortUrl(pending.get(b.tool_use_id) ?? "");
+        trace(`Couldn't read ${where}: ${WEB_FETCH_ERRORS[b.content.error_code] ?? b.content.error_code}`, "web_fetch");
+      }
       break;
   }
 }

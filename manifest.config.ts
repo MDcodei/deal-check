@@ -9,6 +9,11 @@ const DEFAULT_RETAILER_ORIGINS = [
   "https://*.bestbuy.com/*",
   "https://*.walmart.com/*",
   "https://*.target.com/*",
+  // Rest of the product-check coverage checklist (src/shared/checklist.ts).
+  "https://*.bhphotovideo.com/*",
+  "https://*.newegg.com/*",
+  "https://*.costco.com/*",
+  "https://*.adorama.com/*",
 ];
 
 export default defineManifest({

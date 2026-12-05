@@ -4,7 +4,17 @@
 import type { PriceObservation, Preferences, TrackedItem } from "./types";
 import { emptyPreferences } from "./prefs";
 
-export const DEFAULT_RETAILERS = ["amazon.com", "bestbuy.com", "walmart.com", "target.com"];
+// Keep in sync with manifest.config.ts host_permissions.
+export const DEFAULT_RETAILERS = [
+  "amazon.com",
+  "bestbuy.com",
+  "walmart.com",
+  "target.com",
+  "bhphotovideo.com",
+  "newegg.com",
+  "costco.com",
+  "adorama.com",
+];
 export const DEFAULT_MONTHLY_CAP_USD = 5;
 
 export interface Settings {
@@ -28,7 +38,11 @@ interface Schema {
   /** urlKey → observations recorded by this extension. */
   priceHistory: Record<string, PriceObservation[]>;
   tracked: TrackedItem[];
+  /** Costs (USD) of recent completed runs per run kind, newest last. */
+  runStats: Partial<Record<RunKind, number[]>>;
 }
+
+export type RunKind = "product_check" | "product_check_thorough" | "research";
 
 async function get<K extends keyof Schema>(key: K): Promise<Schema[K] | undefined> {
   const r = await chrome.storage.local.get(key);
@@ -105,3 +119,17 @@ export async function getTracked(): Promise<TrackedItem[]> {
   return (await get("tracked")) ?? [];
 }
 export const setTracked = (items: TrackedItem[]) => set("tracked", items);
+
+// --- Run cost stats (for the pre-run estimate) -------------------------------
+
+const MAX_STATS = 10;
+
+export async function recordRunCost(kind: RunKind, usd: number): Promise<void> {
+  const all = (await get("runStats")) ?? {};
+  all[kind] = [...(all[kind] ?? []), Math.round(usd * 10000) / 10000].slice(-MAX_STATS);
+  await set("runStats", all);
+}
+
+export async function getRunCosts(kind: RunKind): Promise<number[]> {
+  return (await get("runStats"))?.[kind] ?? [];
+}

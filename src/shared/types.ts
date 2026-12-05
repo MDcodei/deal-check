@@ -5,6 +5,7 @@
 export type PriceLabel =
   | "verified on page"
   | "fetched from retailer page"
+  | "from third-party tracker"
   | "from search snippet";
 
 export type ExtractionSource = "json-ld" | "meta" | "microdata" | "dom";
@@ -52,6 +53,31 @@ export interface Offer {
 
 export type Verdict = "Good deal" | "Wait" | "Better elsewhere" | "Not enough data";
 
+export type CheckedStatus =
+  | "confirmed" // price read on the seller's own page
+  | "unconfirmed" // price only from search snippets or trackers
+  | "blocked" // page couldn't be read (bot protection, timeout, error)
+  | "not_permitted" // DealAgent isn't allowed to read this site yet
+  | "no_listing" // searched; no listing for this product
+  | "not_sold" // doesn't sell this product type (agent's judgment)
+  | "no_price" // attempted, no price found
+  | "not_attempted";
+
+export interface CheckedEntry {
+  site: string;
+  domain: string | null;
+  role: "manufacturer" | "checklist" | "other";
+  status: CheckedStatus;
+  price: number | null;
+  currency: string | null;
+  url: string | null;
+  label: PriceLabel | null;
+  /** What was tried and what happened, from the extension's own records. */
+  detail: string;
+  /** A targeted search or a page read for this site was recorded (or it's the viewed page). */
+  attempted: boolean;
+}
+
 export interface ProductCheckResult {
   kind: "product_check";
   verdict: Verdict;
@@ -60,6 +86,11 @@ export interface ProductCheckResult {
   reasoning: string;
   offers: Offer[];
   warnings: string[];
+  manufacturer: { name: string; domain: string | null } | null;
+  checked: CheckedEntry[];
+  /** Deterministic line about this extension's recorded price history. */
+  historyNote: string;
+  thorough: boolean;
 }
 
 export interface ResearchPick {
