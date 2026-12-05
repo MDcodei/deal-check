@@ -48,5 +48,14 @@ export default defineManifest({
     "offscreen",
   ],
   host_permissions: DEFAULT_RETAILER_ORIGINS,
+  // Content script for the default retailers. Retailers added in Settings get
+  // the same script registered at runtime via chrome.scripting.
+  content_scripts: [
+    {
+      matches: DEFAULT_RETAILER_ORIGINS,
+      js: ["src/content/index.ts"],
+      run_at: "document_idle",
+    },
+  ],
   optional_host_permissions: ["https://*/*"],
 });

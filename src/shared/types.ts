@@ -1,0 +1,125 @@
+// Shared types used across content script, service worker, offscreen
+// document, side panel and settings page.
+
+/** Where a price came from. Every price rendered in the UI carries one. */
+export type PriceLabel =
+  | "verified on page"
+  | "fetched from retailer page"
+  | "from search snippet";
+
+export type ExtractionSource = "json-ld" | "meta" | "microdata" | "dom";
+
+export type ItemCondition = "new" | "used" | "refurbished" | "open-box" | "damaged" | null;
+
+/** Product data pulled from a real page. Any field we can't find is null. */
+export interface ExtractedProduct {
+  url: string;
+  canonicalUrl: string | null;
+  hostname: string;
+  title: string | null;
+  price: number | null;
+  currency: string | null;
+  /** Strategy that produced `price`. null when no price was found. */
+  priceSource: ExtractionSource | null;
+  seller: string | null;
+  availability: string | null;
+  condition: ItemCondition;
+  /** A "was"/"list"/"typical" price displayed next to the current price. */
+  wasPrice: number | null;
+  brand: string | null;
+  sku: string | null;
+  gtin: string | null;
+  mpn: string | null;
+  /** Human-readable notes about ambiguity or conflicts found while extracting. */
+  notes: string[];
+  extractedAt: number;
+}
+
+export interface Offer {
+  retailer: string;
+  price: number | null;
+  currency: string | null;
+  /** Shipping cost as stated by the source; null if not stated. */
+  shipping: number | null;
+  /** price + shipping when both are known, otherwise null. */
+  totalCost: number | null;
+  url: string;
+  label: PriceLabel;
+  seller: string | null;
+  condition: string | null;
+  note: string | null;
+}
+
+export type Verdict = "Good deal" | "Wait" | "Better elsewhere" | "Not enough data";
+
+export interface ProductCheckResult {
+  kind: "product_check";
+  verdict: Verdict;
+  reasoning: string;
+  offers: Offer[];
+  warnings: string[];
+}
+
+export interface ResearchPick {
+  rank: number;
+  name: string;
+  why: string;
+  offers: Offer[];
+}
+
+export interface ResearchResult {
+  kind: "research";
+  summary: string;
+  picks: ResearchPick[];
+  caveats: string[];
+  sources: { title: string; url: string }[];
+}
+
+export type AgentResult = ProductCheckResult | ResearchResult;
+
+export interface RunUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  webSearches: number;
+  webFetches: number;
+  costUsd: number;
+}
+
+export type TraceEvent =
+  | { type: "status"; text: string; at: number }
+  | { type: "tool"; tool: string; text: string; at: number }
+  | { type: "error"; text: string; at: number };
+
+export interface Preferences {
+  preferredRetailers: string[];
+  avoidedRetailers: string[];
+  avoidMarketplaceSellers: boolean;
+  likedBrands: string[];
+  dislikedBrands: string[];
+  /** Free-form budget habits, e.g. "usually spends under $200 on headphones". */
+  budgetNotes: string[];
+  /** Other stated preferences the agent recorded. */
+  otherNotes: string[];
+}
+
+export interface PriceObservation {
+  at: number;
+  price: number;
+  currency: string | null;
+  label: PriceLabel;
+  sourceUrl: string;
+}
+
+export interface TrackedItem {
+  id: string;
+  url: string;
+  title: string;
+  targetPrice: number;
+  currency: string | null;
+  createdAt: number;
+  lastCheckedAt: number | null;
+  lastError: string | null;
+  lowestSeen: number | null;
+}
