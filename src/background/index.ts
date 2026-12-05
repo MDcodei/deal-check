@@ -19,6 +19,7 @@ import {
 import { AGENT_PORT, type PanelToWorker, type WorkerToPanel } from "../shared/messages";
 import { registerShopPort } from "./shop/port";
 import { registerDirectCart } from "./shop/direct";
+import { registerResume } from "./shop/resume";
 
 // Clicking the toolbar icon opens the side panel.
 chrome.runtime.onInstalled.addListener(() => {
@@ -112,3 +113,4 @@ chrome.runtime.onConnect.addListener((port) => {
 
 registerShopPort(checkBudget);
 registerDirectCart();
+registerResume();

@@ -25,6 +25,35 @@ const CART_COUNT_SELECTORS: Record<string, string[]> = {
 
 let countBefore: number | null = null;
 
+const MARKETING_RE = /\b(sign up|subscribe|newsletter|join our|get \d+% off|\d+% off your|exclusive (offers|savings|deals)|emails?|texts?|sms)\b/i;
+const CONSENT_RE = /\b(cookies?|consent|privacy choices|your privacy|tracking technologies|manage preferences)\b/i;
+const DISMISS_RE = /^(no,? thanks?|no thank you|not now|maybe later|close|close dialog|close modal|dismiss|×|✕|x)$/i;
+
+/**
+ * Close a marketing pop-up (email/SMS sign-up, discount offer) that covers the
+ * page, by declining it. Never touches cookie/consent dialogs, never types.
+ */
+function dismissMarketingPopup(): string | null {
+  const dialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], [class*="modal" i], [id*="modal" i], [class*="popup" i]')].filter(
+    (d) => visible(d) && (d as HTMLElement).innerText.length > 20,
+  ) as HTMLElement[];
+  for (const d of dialogs) {
+    const t = d.innerText;
+    if (!MARKETING_RE.test(t) || CONSENT_RE.test(t.slice(0, 600))) continue;
+    const btn = [...d.querySelectorAll('button, [role="button"], a')].find((b) => {
+      if (!visible(b)) return false;
+      const n = (accessibleName(b) || b.getAttribute("title") || "").trim();
+      return DISMISS_RE.test(n) && clickVerdict(n).ok;
+    }) as HTMLElement | undefined;
+    if (btn) {
+      const what = t.replace(/\s+/g, " ").trim().slice(0, 60);
+      btn.click();
+      return `Closed a pop-up ("${what}…") by choosing "${accessibleName(btn) || "close"}".`;
+    }
+  }
+  return null;
+}
+
 const adapter = () => ADAPTERS.find((a) => a.matches(location.hostname)) ?? null;
 const fail = (error: string, code: "failed" | "not_found" | "blocked" = "failed"): ActionResponse => ({ ok: false, code, error });
 
@@ -76,6 +105,11 @@ export async function cartAction(a: ShopAction): Promise<ActionResponse> {
       notes,
     };
     if (b) return { ok: true, data: check };
+    const dismissed = dismissMarketingPopup();
+    if (dismissed) {
+      notes.push(dismissed);
+      await new Promise((r) => setTimeout(r, 600));
+    }
 
     if (a.variant) {
       const titleHas = sameVariant(p.title ?? document.title, a.variant) || new RegExp(`\\b${a.variant}\\b`, "i").test(p.title ?? "");
@@ -116,6 +150,7 @@ export async function cartAction(a: ShopAction): Promise<ActionResponse> {
     if (r) return fail(`This is a ${r}; DealAgent doesn't act here.`, "blocked");
     const b = blocker();
     if (b) return { ok: false, code: "signin", error: b === "challenge" ? "The site is showing a human-verification check." : "The site is asking you to sign in." };
+    dismissMarketingPopup();
     const btn = ad.addButton();
     if (!btn) return fail(`Couldn't find the Add to cart button on ${ad.name}. The page may have changed or the item can't be added; please add it yourself.`, "not_found");
     const name = accessibleName(btn);

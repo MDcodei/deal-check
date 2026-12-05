@@ -91,7 +91,12 @@ export interface CartIntent {
   createdAt: number;
   expiresAt: number;
   status: "waiting_signin" | "resuming";
+  /** What the user needs to do: sign in / choose guest, or complete a verification check. */
+  reason: "signin" | "challenge";
   tabId: number | null;
+  /** Ignore page loads in this tab until then (our own navigation while retrying). */
+  quietUntil?: number;
+  attempts: number;
   /** The approval that authorized this add (kept so a resume doesn't re-ask). */
   approvedAt: number;
 }

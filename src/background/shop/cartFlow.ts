@@ -9,7 +9,9 @@ import { retailerForUrl } from "../../shared/shop/retailers";
 import { restrictedUrl } from "../../shared/shop/policy";
 import type { CartDiff, CartOutcome, CartRead, ConfirmResult, ProductCheck } from "../../shared/shop/types";
 import { cartDiffs, preAddDiffs, titlesMatch, usd } from "../../shared/shop/verify";
-import { setLastCartOutcome } from "../../shared/storage";
+import { getPendingCart, setLastCartOutcome, setPendingCart } from "../../shared/storage";
+
+export const INTENT_TTL_MS = 30 * 60 * 1000;
 import { act, ensureScript, openTab, settleAfterAction, waitForLoad } from "./browser";
 import type { AddToCartRequest } from "./loop";
 
@@ -28,7 +30,33 @@ export async function addToCart(req: AddToCartRequest, onStep: (t: string) => vo
     at: Date.now(),
     ...patch,
   });
+  let usedTab: number | null = null;
   const finish = async (o: CartOutcome) => {
+    if (o.status === "waiting_signin") {
+      const reason = /verification/i.test(o.message) ? "challenge" : "signin";
+      const prev = await getPendingCart();
+      await setPendingCart({
+        id: prev?.productUrl === req.productUrl ? prev.id : String(Date.now()),
+        retailer: o.retailer,
+        productUrl: req.productUrl,
+        quantity: req.quantity,
+        expected: req.expected,
+        createdAt: prev?.productUrl === req.productUrl ? prev.createdAt : Date.now(),
+        expiresAt: prev?.productUrl === req.productUrl ? prev.expiresAt : Date.now() + INTENT_TTL_MS,
+        status: "waiting_signin",
+        reason,
+        tabId: usedTab,
+        quietUntil: Date.now() + 8000,
+        attempts: (prev?.productUrl === req.productUrl ? prev.attempts : 0) + 1,
+        approvedAt: req.approvedAt,
+      });
+      o.message += reason === "signin"
+        ? " DealAgent will add it automatically when you're back on the store (for 30 minutes), or cancel in the panel."
+        : " Once it's done, DealAgent will continue automatically (for 30 minutes), or cancel in the panel.";
+    } else {
+      const prev = await getPendingCart();
+      if (prev?.productUrl === req.productUrl) await setPendingCart(null);
+    }
     await setLastCartOutcome(o).catch(() => {});
     return o;
   };
@@ -44,6 +72,7 @@ export async function addToCart(req: AddToCartRequest, onStep: (t: string) => vo
   } else {
     tabId = await openTab(req.productUrl, { tabId: current?.id ?? null });
   }
+  usedTab = tabId;
 
   let check: ProductCheck | null = null;
   for (let i = 0; i < 3; i++) {
@@ -71,6 +100,7 @@ export async function addToCart(req: AddToCartRequest, onStep: (t: string) => vo
       }),
     );
 
+  for (const n of check.notes) onStep(n);
   const pre = preAddDiffs(req.expected, req.quantity, check);
   if (pre.length)
     return finish(base({ status: "mismatch", diffs: pre, message: `Didn't add to cart: the product page differs from what you approved. ${describe(pre)}.` }));

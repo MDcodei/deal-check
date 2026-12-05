@@ -3,6 +3,7 @@ import { getApiKey, getSettings, getSpend, type Settings, type Spend } from "../
 import { App } from "./App";
 import { Header, type PanelTab } from "./components/Header";
 import { ShopView } from "./components/ShopView";
+import { CartStatus } from "./components/CartStatus";
 
 /** Side panel shell: header + the two views. Both stay mounted so switching tabs never stops a running task. */
 export function Root() {
@@ -37,6 +38,7 @@ export function Root() {
   return (
     <div className="panel">
       <Header spent={spend?.usd ?? null} cap={cap} tab={tab} setTab={setTab} />
+      <CartStatus />
       <App hidden={tab !== "check"} />
       <ShopView
         hidden={tab !== "shop"}

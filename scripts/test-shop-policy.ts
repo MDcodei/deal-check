@@ -21,6 +21,8 @@ for (const ok of [
 ])
   check(`allows click: ${ok}`, clickVerdict(ok).ok);
 
+check("allows declining a pop-up: X", clickVerdict("X").ok);
+check("allows declining a pop-up: NO THANKS", clickVerdict("NO THANKS").ok);
 for (const bad of [
   "Proceed to checkout",
   "Check out",
