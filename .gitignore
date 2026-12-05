@@ -5,3 +5,4 @@ dist-dev/
 *.log
 .env
 .env.local
+.test-state/

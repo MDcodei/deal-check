@@ -11,15 +11,13 @@ import { parseHTML } from "linkedom";
 import { extractProduct } from "../src/shared/extract";
 import { detectBlock } from "../src/shared/blocking";
 
-const UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const UA = "DealAgent-test/0.1 (personal price research)";
 
 async function load(url: string): Promise<{ html: string; status: number; finalUrl: string }> {
   const res = await fetch(url, {
     headers: {
       "user-agent": UA,
-      accept: "text/html,application/xhtml+xml",
-      "accept-language": "en-US,en;q=0.9",
+      accept: "text/html",
     },
     redirect: "follow",
     signal: AbortSignal.timeout(25_000),
