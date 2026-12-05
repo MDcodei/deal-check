@@ -318,6 +318,7 @@ export async function runAction(a: ShopAction): Promise<ActionResponse> {
     }
     case "cart_prepare":
     case "cart_click_add":
+    case "cart_confirm":
     case "cart_read":
       return cartAction(a);
   }

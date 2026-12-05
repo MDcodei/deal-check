@@ -401,11 +401,13 @@ async function run(goal: string, history: ShopTurn[], deps: ShopDeps, usage: Run
           );
           cart.push(out);
           update(e, {
-            status: out.status === "added" ? "done" : out.status === "waiting_signin" ? "blocked" : "failed",
+            status: out.status === "added" || out.status === "unverified" ? "done" : out.status === "waiting_signin" ? "blocked" : "failed",
             detail: out.message,
           });
           return out.status === "added"
             ? ok(`ADDED and verified. ${out.message} Cart: ${out.cartUrl}`)
+            : out.status === "unverified"
+              ? ok(`ADDED but not fully verified: ${out.message} Cart: ${out.cartUrl}. Tell the user exactly what couldn't be verified.`)
             : out.status === "waiting_signin"
               ? err(`waiting_signin: ${out.message} Finish with status needs_user.`)
               : err(`${out.status.toUpperCase()}: ${out.message}${out.diffs.length ? ` Differences: ${out.diffs.map((d) => `${d.field} expected ${d.expected}, found ${d.found}`).join("; ")}` : ""} Don't retry automatically; report this to the user.`);

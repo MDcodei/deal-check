@@ -37,7 +37,8 @@ export type ShopAction =
   | { kind: "wait_for"; text: string; timeoutMs: number }
   | { kind: "cart_prepare"; variant: string | null; quantity: number }
   | { kind: "cart_click_add" }
-  | { kind: "cart_read" }
+  | { kind: "cart_confirm"; timeoutMs: number }
+  | { kind: "cart_read"; titleHint: string }
   | { kind: "ping" };
 
 export type ActionResponse =
@@ -109,8 +110,37 @@ export interface CartDiff {
   found: string;
 }
 
+/** What the adapter read on the product page before adding. */
+export interface ProductCheck {
+  title: string | null;
+  price: number | null;
+  seller: string | null;
+  variant: string | null;
+  /** Can this be added for delivery/shipping right now? */
+  stock: "in stock" | "out of stock" | "pickup only" | "unknown";
+  stockText: string | null;
+  /** "switching" means a variant swatch was clicked and the page is changing. */
+  variantAction: "ok" | "switching" | "not_found" | "not_needed";
+  quantityAction: "ok" | "not_found" | "not_needed";
+  addButton: string | null;
+  blocker: "signin" | "challenge" | null;
+  notes: string[];
+}
+
+export interface ConfirmResult {
+  state: "added" | "signin" | "challenge" | "error" | "unknown";
+  text: string;
+}
+
+export interface CartRead {
+  lines: CartLine[];
+  method: "adapter" | "generic";
+  blocker: "signin" | "challenge" | null;
+}
+
 export interface CartOutcome {
-  status: "added" | "mismatch" | "failed" | "waiting_signin";
+  /** "unverified": the site confirmed the add but DealAgent couldn't read the cart to check it. */
+  status: "added" | "unverified" | "mismatch" | "failed" | "waiting_signin";
   retailer: RetailerId;
   retailerName: string;
   productUrl: string;
