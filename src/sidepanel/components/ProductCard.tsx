@@ -1,55 +1,44 @@
+import { useState } from "react";
 import type { ExtractedProduct } from "../../shared/types";
-import { Money, LabelPill } from "./bits";
+import { availabilityOfPage } from "./stock";
+import { LabelPill, Money, Stock } from "./bits";
 
-export function ProductCard({ product }: { product: ExtractedProduct }) {
-  const p = product;
+export function ProductCard({ product: p }: { product: ExtractedProduct }) {
+  const [imgOk, setImgOk] = useState(true);
+  const showImg = !!p.image && imgOk;
   return (
-    <section className="card">
-      <div className="muted small">{p.hostname}</div>
-      <h2 className="product-title">{p.title ?? "Untitled product"}</h2>
-      {p.price !== null ? (
-        <div className="price-row">
-          <span className="price">
-            <Money value={p.price} currency={p.currency} />
-          </span>
-          <LabelPill label="verified on page" />
-          {p.wasPrice !== null && (
-            <span className="muted small">
-              page says was <s><Money value={p.wasPrice} currency={p.currency} /></s>
-            </span>
+    <section className="card" aria-label="Product on this page">
+      <div className={`product${showImg ? "" : " no-image"}`}>
+        {showImg && <img className="product-img" src={p.image!} alt="" onError={() => setImgOk(false)} />}
+        <div>
+          <div className="product-host">{p.hostname}</div>
+          <h1 className="product-name" title={p.title ?? undefined}>
+            {p.title ?? "Untitled product"}
+          </h1>
+          {p.price !== null ? (
+            <div className="product-price">
+              <span className="amount">
+                <Money value={p.price} currency={p.currency} />
+              </span>
+              {p.wasPrice !== null && (
+                <span className="was">
+                  page says was <s><Money value={p.wasPrice} currency={p.currency} /></s>
+                </span>
+              )}
+              <LabelPill label="verified on page" />
+            </div>
+          ) : (
+            <p className="small warn-text">No price found on this page. DealAgent won't guess one.</p>
           )}
+          <div className="meta-line">
+            {p.seller && <span>Sold by {p.seller}</span>}
+            <Stock availability={availabilityOfPage(p.availability)} />
+            {p.condition && p.condition !== "new" && <span className="warn-text">{p.condition}</span>}
+          </div>
         </div>
-      ) : (
-        <div className="notice">No price found on this page. DealAgent won't guess one.</div>
-      )}
-      <dl className="facts">
-        {p.seller && (
-          <>
-            <dt>Seller</dt>
-            <dd>{p.seller}</dd>
-          </>
-        )}
-        {p.condition && p.condition !== "new" && (
-          <>
-            <dt>Condition</dt>
-            <dd className="warn-text">{p.condition}</dd>
-          </>
-        )}
-        {p.availability && (
-          <>
-            <dt>Availability</dt>
-            <dd>{p.availability.replace(/([a-z])([A-Z])/g, "$1 $2")}</dd>
-          </>
-        )}
-        {p.priceSource && (
-          <>
-            <dt>Read from</dt>
-            <dd className="muted">{SOURCE_LABEL[p.priceSource]}</dd>
-          </>
-        )}
-      </dl>
+      </div>
       {p.notes.length > 0 && (
-        <ul className="notes">
+        <ul className="small muted" style={{ margin: "8px 0 0", paddingLeft: 16 }}>
           {p.notes.map((n, i) => (
             <li key={i}>{n}</li>
           ))}
@@ -59,9 +48,18 @@ export function ProductCard({ product }: { product: ExtractedProduct }) {
   );
 }
 
-const SOURCE_LABEL = {
-  "json-ld": "structured product data",
-  microdata: "structured product data",
-  meta: "page meta tags",
-  dom: "the displayed price",
-} as const;
+export function ProductSkeleton() {
+  return (
+    <section className="card" aria-busy="true" aria-label="Reading this page">
+      <div className="product">
+        <div className="skel skel-img" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="skel skel-line" style={{ width: "30%" }} />
+          <div className="skel skel-title" style={{ width: "90%" }} />
+          <div className="skel skel-title" style={{ width: "60%" }} />
+          <div className="skel skel-line" style={{ width: "40%" }} />
+        </div>
+      </div>
+    </section>
+  );
+}

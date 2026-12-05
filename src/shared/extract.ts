@@ -495,6 +495,18 @@ function fromSite(doc: Document, hostname: string): (Partial & { rawPrice?: stri
 // Main entry
 // ---------------------------------------------------------------------------
 
+/** The product's main image for display: og/twitter image, or Amazon's landing image. */
+function findImage(doc: Document, pageUrl: string): string | null {
+  const raw =
+    meta(doc, "og:image:secure_url", "og:image", "twitter:image") ??
+    attr(doc, "#landingImage", "data-old-hires") ??
+    attr(doc, "#landingImage", "src") ??
+    attr(doc, 'link[rel="image_src"]', "href");
+  if (!raw) return null;
+  const abs = absolutize(raw, pageUrl);
+  return abs && /^https:\/\//i.test(abs) ? abs : null;
+}
+
 export function extractProduct(doc: Document, pageUrl: string): ExtractedProduct {
   const notes: string[] = [];
   let hostname = "";
@@ -555,6 +567,7 @@ export function extractProduct(doc: Document, pageUrl: string): ExtractedProduct
 
   return {
     url: pageUrl,
+    image: findImage(doc, pageUrl),
     canonicalUrl: canonical ? absolutize(canonical, pageUrl) : null,
     hostname,
     title,

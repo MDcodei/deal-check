@@ -15,6 +15,8 @@ export type ItemCondition = "new" | "used" | "refurbished" | "open-box" | "damag
 /** Product data pulled from a real page. Any field we can't find is null. */
 export interface ExtractedProduct {
   url: string;
+  /** Product image URL (display only; never sent to the agent). */
+  image?: string | null;
   canonicalUrl: string | null;
   hostname: string;
   title: string | null;

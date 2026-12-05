@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { extractActiveTab } from "../shared/activeTab";
 import { looksLikeProductPage } from "../shared/extract";
 import type { ExtractResponse } from "../shared/messages";
-import { formatUsd } from "../shared/pricing";
 import { getApiKey, getSettings, getSpend, type Spend } from "../shared/storage";
 import type { ExtractedProduct } from "../shared/types";
-import { ProductCard } from "./components/ProductCard";
-import { BrandStoreAccess } from "./components/BrandStoreAccess";
+import { ProductCard, ProductSkeleton } from "./components/ProductCard";
 import { ProductCheckView, RunCost } from "./components/ResultView";
-import { Trace } from "./components/Trace";
-import { CostEstimate } from "./components/CostEstimate";
+import { Progress } from "./components/Progress";
+import { CheckForm } from "./components/CheckForm";
+import { Header } from "./components/Header";
+import { VerdictSkeleton } from "./components/VerdictCard";
 import { useColorFlexible } from "../shared/useColorFlexible";
 import { useAgentRun } from "./useAgentRun";
 
@@ -84,112 +84,93 @@ export function App() {
     refreshExtract();
   };
 
+  const errorNeedsSettings = state.error && ["auth", "no_key", "budget"].includes(state.error.code);
+
   return (
-    <div className="app">
-      <header className="topbar">
-        <strong>DealAgent</strong>
-        <span className="muted small">
-          {spend && cap !== null && `${formatUsd(spend.usd)} / ${formatUsd(cap)} this month`}
-        </span>
-        <button className="link" onClick={() => chrome.runtime.openOptionsPage()}>
-          Settings
-        </button>
-      </header>
+    <div className="panel">
+      <Header spent={spend?.usd ?? null} cap={cap} />
 
       {hasKey === false && (
-        <div className="notice">
-          Add your Anthropic API key in{" "}
-          <button className="link" onClick={() => chrome.runtime.openOptionsPage()}>
-            Settings
-          </button>{" "}
-          to run checks.
-        </div>
-      )}
-
-      {!locked && extracting && !extract && <p className="muted">Reading this page…</p>}
-      {!locked && extract && !extract.ok && (
-        <div className="notice">
-          {extract.message}{" "}
-          <button className="link" onClick={refreshExtract}>
-            Retry
+        <section className="card state">
+          <h2>Add your API key to start</h2>
+          <p>DealAgent uses your own Anthropic API key, stored only in this browser.</p>
+          <button className="primary" onClick={() => chrome.runtime.openOptionsPage()}>
+            Open Settings
           </button>
-        </div>
-      )}
-
-      {product && (isProduct || locked) && <ProductCard product={product} />}
-      {!locked && product && !isProduct && (
-        <div className="notice">
-          This doesn't look like a single product page.{" "}
-          <button className="link" onClick={refreshExtract}>
-            Re-scan
-          </button>
-        </div>
-      )}
-
-      {!locked && isProduct && (
-        <section className="actions">
-          <BrandStoreAccess product={product!} />
-          <input
-            className="input"
-            placeholder="Optional note (e.g. 'need it by Friday')"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={300}
-          />
-          <label className="toggle small">
-            <input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} />
-            Thorough: also check refurbished/open-box, bundles and coupon pricing (slower, costs more)
-          </label>
-          <label className="toggle small">
-            <input type="checkbox" checked={colorFlexible} onChange={(e) => setColorFlexible(e.target.checked)} />
-            Color is flexible: the same model in another color may count toward the verdict (labeled)
-          </label>
-          <CostEstimate
-            kind={thorough ? "product_check_thorough" : "product_check"}
-            remaining={spend && cap !== null ? cap - spend.usd : null}
-          />
-          <div className="row">
-            <button className="primary" onClick={onCheck} disabled={!hasKey || overCap}>
-              {thorough ? "Check thoroughly" : "Check this deal"}
-            </button>
-            <button className="secondary" onClick={refreshExtract} disabled={extracting}>
-              Re-scan page
-            </button>
-          </div>
-          {overCap && <p className="warn-text small">Monthly spending cap reached. Raise it in Settings.</p>}
         </section>
       )}
 
-      <Trace events={state.trace} running={state.running} />
+      {!locked && extracting && !extract && <ProductSkeleton />}
 
-      {state.running && (
-        <button className="secondary" onClick={cancel}>
-          Stop
-        </button>
+      {!locked && extract && !extract.ok && (
+        <section className="card state">
+          <h2>Can't read this page</h2>
+          <p>{extract.message}</p>
+          <button className="secondary" onClick={refreshExtract}>
+            Retry
+          </button>
+        </section>
       )}
+
+      {product && (isProduct || locked) && <ProductCard product={product} />}
+
+      {!locked && product && !isProduct && (
+        <section className="card state">
+          <h2>Not a single product page</h2>
+          <p>Open a product page (one item with a price), then re-scan.</p>
+          <button className="secondary" onClick={refreshExtract} disabled={extracting}>
+            Re-scan
+          </button>
+        </section>
+      )}
+
+      {!locked && isProduct && (
+        <CheckForm
+          product={product!}
+          note={note}
+          setNote={setNote}
+          thorough={thorough}
+          setThorough={setThorough}
+          colorFlexible={colorFlexible}
+          setColorFlexible={setColorFlexible}
+          remaining={spend && cap !== null ? cap - spend.usd : null}
+          canRun={!!hasKey && !overCap}
+          overCap={overCap}
+          extracting={extracting}
+          onCheck={onCheck}
+          onRescan={refreshExtract}
+        />
+      )}
+
+      <Progress events={state.trace} running={state.running} failed={!!state.error} onStop={cancel} />
+
+      {state.running && !state.result && <VerdictSkeleton />}
 
       {state.error && (
-        <div className="error">
-          {state.error.message}
-          {(state.error.code === "auth" || state.error.code === "no_key" || state.error.code === "budget") && (
-            <>
-              {" "}
-              <button className="link" onClick={() => chrome.runtime.openOptionsPage()}>
+        <section className="card state error-state" role="alert">
+          <h2>The check didn't finish</h2>
+          <p>{state.error.message}</p>
+          {errorNeedsSettings && (
+            <div className="state-actions">
+              <button className="secondary" onClick={() => chrome.runtime.openOptionsPage()}>
                 Open Settings
               </button>
-            </>
+            </div>
           )}
-        </div>
+        </section>
       )}
 
-      {state.result?.kind === "product_check" && <ProductCheckView result={state.result} />}
-      {state.usage && <RunCost usage={state.usage} />}
+      {state.result?.kind === "product_check" && (
+        <ProductCheckView result={state.result} pagePrice={checked?.price ?? null} pageCurrency={checked?.currency ?? null} />
+      )}
 
       {locked && !state.running && (
         <button className="secondary" onClick={onNewCheck}>
           Check another page
         </button>
       )}
+
+      {state.usage && <RunCost usage={state.usage} />}
     </div>
   );
 }
