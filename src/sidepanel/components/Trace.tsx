@@ -12,7 +12,12 @@ const ICON: Record<string, string> = {
 
 export function Trace({ events, running }: { events: TraceEvent[]; running: boolean }) {
   const end = useRef<HTMLLIElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [events.length]);
+  // Block body on purpose: an effect's return value is its cleanup, and in
+  // current Chrome scrollIntoView() returns a Promise, which React would later
+  // try to call ("d is not a function").
+  useEffect(() => {
+    void end.current?.scrollIntoView({ block: "nearest" });
+  }, [events.length]);
   if (!events.length && !running) return null;
   return (
     <section className="trace" aria-live="polite">

@@ -8,7 +8,8 @@
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
     "test:extract": "tsx scripts/test-extractor.ts",
-    "test:agent": "tsx scripts/test-agent.ts"
+    "test:agent": "tsx scripts/test-agent.ts",
+    "build:debug": "tsc --noEmit -p . && vite build --mode debug"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
