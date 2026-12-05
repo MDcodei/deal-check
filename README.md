@@ -22,6 +22,53 @@ Hard limits, enforced in code (`src/shared/shop/policy.ts`) and checked again on
 - By default you approve every write action (clicks, option choices, add to cart). Optional auto-approve covers add to cart only, within a per-task merchandise limit and only at the stores you choose.
 - After adding, it reads the cart and verifies title, color, price, seller and quantity. If anything differs (price changed, wrong seller or variant, out of stock), it stops and shows exactly what differs.
 
+## Architecture
+
+The full architecture document is in [`docs/architecture.html`](docs/architecture.html). It covers the component diagram, every flow, the safety model, messaging, storage, permissions and the source map. Open it in a browser (on GitHub, download it or view it locally: `open docs/architecture.html`).
+
+```mermaid
+flowchart LR
+  subgraph Chrome["Your Chrome"]
+    Panel["Side panel (React)<br/>Check · Shop chat · approvals<br/>cart status"]
+    Settings["Settings page"]
+    subgraph SW["Service worker"]
+      Check["Product-check agent<br/>loop · tools · validate"]
+      Shop["Shopping agent<br/>approvals · activity log · caps"]
+      Cart["Cart flow<br/>verify · resume (30 min)"]
+      Fetch["Page fetcher"]
+    end
+    Off["Offscreen doc<br/>DOMParser digest"]
+    CS["Content script (store tabs)<br/>extract · DOM actions · adapters<br/>policy re-check · injection guard"]
+    Store[("chrome.storage.local")]
+  end
+  API["Anthropic API<br/>claude-sonnet-5-5<br/>web_search · web_fetch"]
+  Sites["Retailer sites"]
+
+  Panel -- "ports: agent / shop · CART_ADD" --> SW
+  Check & Shop -- "HTTPS + your key" --> API
+  Shop --> Cart
+  SW -- "tabs.sendMessage" --> CS
+  CS -- DOM --> Sites
+  Fetch -- "fetch (no cookies)" --> Sites
+  Fetch --> Off
+  Panel & Settings & SW <--> Store
+```
+
+| Context | Role |
+|---|---|
+| Side panel | UI: product card, verdict, offers with Add to cart, shopping chat with approval cards, pending sign-in banner, cart outcome |
+| Service worker | Agent loops (streaming Messages API), cost and cap accounting, tab control, add-to-cart flow with verification, resume after sign-in |
+| Content script | Product extraction; DOM tools (snapshot, click, select, type, wait); per-store adapters; hard-stop policy re-checked on the live element |
+| Offscreen document | Parses fetched HTML into a compact digest (service workers have no DOM) |
+| Settings | API key, caps, matching, shopping capabilities and approvals, store access, task history |
+
+Key modules:
+
+- `src/shared/shop/policy.ts`: hard stops and the prompt-injection guard.
+- `src/shared/shop/verify.ts`: checks before adding and cart verification.
+- `src/content/adapters/`: one file per store.
+- `src/background/agent/validate.ts`: evidence rules for verdicts.
+
 ## Costs and limits
 
 The API spend is estimated from the token usage the API reports. Limits:
