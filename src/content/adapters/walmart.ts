@@ -2,7 +2,7 @@
 // carousel buttons are [data-automation-id="add-to-cart"] and are never used.
 // Marketplace sellers are common: the seller is read from the buy box.
 import type { Adapter } from "./types";
-import { $, $$, addButtonFrom, colorIn, txt } from "./common";
+import { $, $$, addButtonFrom, colorIn, money, txt } from "./common";
 import { genericCartCount, genericVariantControl } from "./generic";
 
 export const walmart: Adapter = {
@@ -16,6 +16,7 @@ export const walmart: Adapter = {
   },
   variantControl: (v) => genericVariantControl(v),
   quantityControl: () => null,
+  price: () => money(txt($('[itemprop="price"][data-seo-id="hero-price"], [data-testid="price-wrap"] [itemprop="price"]'))),
   seller: () => txt($('[data-testid="seller-name-link"]')) || (/sold (and shipped )?by walmart/i.test(txt($('[data-testid="sold-and-shipped-by"]'))) ? "Walmart.com" : null),
   stock() {
     const box = txt($('[data-testid="ip-sold-and-shipped-by-module"]')?.closest("section") ?? $("main"));

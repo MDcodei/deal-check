@@ -87,7 +87,7 @@ const CHALLENGE_TEXT =
   /press (&|and) hold|confirm you(’|')?re (a )?human|robot or human\?|verify (that )?you(’|')?re (a )?human|are you a (human|robot)|type the characters you see|enter the characters you see|unusual traffic|pardon our interruption|access denied/i;
 // Challenge pop-ups only: reCAPTCHA's always-present badge/anchor frames and
 // small Turnstile widgets on normal pages don't count.
-const CHALLENGE_FRAMES = 'iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"], iframe[src*="hcaptcha.com"][src*="challenge"], iframe[src*="challenges.cloudflare.com"], iframe[src*="captcha-delivery.com"]';
+const CHALLENGE_FRAMES = 'iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"], iframe[src*="hcaptcha.com"][src*="challenge"], iframe[src*="challenges.cloudflare.com"], iframe[src*="captcha-delivery.com"], iframe[id*="captcha" i], iframe[name*="captcha" i]';
 
 /**
  * A human-verification challenge that is actually showing (not just present
@@ -100,11 +100,17 @@ export function visibleChallenge(): string | null {
     return r.width >= 250 && r.height >= 250;
   };
   if ([...document.querySelectorAll(CHALLENGE_FRAMES)].some(big)) return "human-verification challenge";
-  const px = document.querySelector("#px-captcha");
-  if (px && visible(px)) return "human-verification challenge (press & hold)";
-  const text = document.body.innerText.slice(0, 4000);
+  const text = document.body.innerText;
   const m = text.match(CHALLENGE_TEXT);
-  return m && text.length < 3000 ? `human-verification page ("${m[0]}")` : null;
+  if (!m) return null;
+  // Challenge text counts when the challenge widget exists, when it's inside a
+  // visible dialog/overlay, or when it's essentially the whole page.
+  if (document.querySelector("#px-captcha, #px-captcha-wrapper, [id^='px-captcha']")) return `human-verification challenge ("${m[0]}")`;
+  const overlay = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], [role="alertdialog"], div[style*="position: fixed"], div[style*="z-index"]')].some(
+    (d) => visible(d) && CHALLENGE_TEXT.test((d as HTMLElement).innerText ?? ""),
+  );
+  if (overlay || text.length < 3000) return `human-verification challenge ("${m[0]}")`;
+  return null;
 }
 
 /** Why this page is read-only for DealAgent, if it is. */

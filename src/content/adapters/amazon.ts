@@ -16,6 +16,7 @@ export const amazon: Adapter = {
       sameVariant((li.getAttribute("title") ?? "").replace(/^click to select\s*/i, "") || li.querySelector("img")?.getAttribute("alt"), v),
     ) ?? null,
   quantityControl: () => $("select#quantity") as HTMLSelectElement | null,
+  price: () => money(txt($("#corePrice_feature_div .a-offscreen, #corePriceDisplay_desktop_feature_div .a-offscreen"))),
   seller: () => txt($("#sellerProfileTriggerId")) || txt($("#merchantInfoFeature_feature_div .offer-display-feature-text-message")) || null,
   stock() {
     const a = txt($("#availability"));

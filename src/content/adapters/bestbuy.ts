@@ -1,7 +1,7 @@
 // Best Buy. Add to cart is button.add-to-cart-button with a
 // data-button-state ("ADD_TO_CART", "SOLD_OUT", "CHECK_STORES"…).
 import type { Adapter } from "./types";
-import { $, $$, addButtonFrom, sellerIn, txt } from "./common";
+import { $, $$, addButtonFrom, money, sellerIn, txt } from "./common";
 import { genericVariantControl } from "./generic";
 
 export const bestbuy: Adapter = {
@@ -15,6 +15,7 @@ export const bestbuy: Adapter = {
   },
   variantControl: (v) => genericVariantControl(v),
   quantityControl: () => $('select[aria-label*="quantity" i], select[id*="quantity" i]') as HTMLSelectElement | null,
+  price: () => money(txt($('[data-testid="customer-price"] span, .priceView-customer-price span'))),
   seller: () => sellerIn(txt($("main"))) ?? "Best Buy",
   stock() {
     const st = $("button.add-to-cart-button")?.getAttribute("data-button-state") ?? "";

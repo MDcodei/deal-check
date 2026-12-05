@@ -17,6 +17,8 @@ export interface Adapter {
   /** Quantity <select> in the buy box, if any. */
   quantityControl(): HTMLSelectElement | HTMLInputElement | null;
   seller(): string | null;
+  /** The buy-box price as displayed (null if not rendered yet). */
+  price?(): number | null;
   /** Delivery/shipping availability for this variant. */
   stock(): { stock: "in stock" | "out of stock" | "pickup only" | "unknown"; text: string | null };
   /** Store-specific "added" confirmation (dialog, toast, header count). */

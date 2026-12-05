@@ -68,7 +68,10 @@ export async function ensureScript(tabId: number): Promise<void> {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: [contentScript] });
   } catch (e) {
-    throw new BrowserError(`DealAgent can't run on this page: ${(e as Error).message}`, "no_script");
+    const m = (e as Error).message;
+    if (/error page/i.test(m))
+      throw new BrowserError("The page didn't load (the site refused the connection or is down). Some stores refuse automated or unusual browser connections; try opening it yourself.", "load_failed");
+    throw new BrowserError(`DealAgent can't run on this page: ${m}`, "no_script");
   }
   for (let i = 0; i < 12; i++) {
     await sleep(150);

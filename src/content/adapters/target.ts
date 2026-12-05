@@ -18,6 +18,7 @@ export const target: Adapter = {
   variantControl: (v) =>
     $$('button[aria-label^="Color, " i]').find((x) => sameVariant(x.getAttribute("aria-label")!.replace(/^color,\s*/i, "").split(/,| - /)[0], v)) ?? null,
   quantityControl: () => $('select[id*="quantity" i], select[data-test*="quantity" i]') as HTMLSelectElement | null,
+  price: () => money(txt($('[data-test="product-price"]'))),
   seller() {
     return sellerIn(txt($('[data-test="@web/ProductDetailPage/SoldAndShippedBy"], [data-test*="soldBy" i]')) || txt(document.querySelector("main"))) ?? "Target";
   },

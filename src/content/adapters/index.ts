@@ -64,7 +64,7 @@ export async function cartAction(a: ShopAction): Promise<ActionResponse> {
     const p = extractProduct(document, location.href);
     const check: ProductCheck = {
       title: p.title,
-      price: p.price,
+      price: ad.price?.() ?? p.price,
       seller: ad.seller() ?? p.seller,
       variant: ad.currentVariant(),
       stock: "unknown",

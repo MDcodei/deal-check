@@ -50,6 +50,11 @@ export async function addToCart(req: AddToCartRequest, onStep: (t: string) => vo
     const res = await act(tabId, { kind: "cart_prepare", variant: req.expected.variant, quantity: req.quantity });
     if (!res.ok) return finish(base({ status: "failed", message: res.error }));
     check = res.data as ProductCheck;
+    // Client-rendered prices/buttons can lag the load event: give them a moment.
+    if (check.variantAction !== "switching" && !check.blocker && (check.price === null || !check.addButton) && i < 2) {
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
     if (check.variantAction !== "switching") break;
     onStep(`Selecting ${req.expected.variant}…`);
     await settleAfterAction(tabId);
@@ -113,6 +118,7 @@ export async function addToCart(req: AddToCartRequest, onStep: (t: string) => vo
       }),
     );
   }
+  if (!line.seller && r.firstPartyOnly) line.seller = r.name; // e.g. Sony's own store has no marketplace sellers
   const { diffs, unverified } = cartDiffs(req.expected, req.quantity, line);
   if (diffs.length)
     return finish(
