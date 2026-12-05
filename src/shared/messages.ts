@@ -1,0 +1,31 @@
+// Message protocol between the side panel and the service worker.
+// Agent runs use a long-lived port ("agent") so trace events can stream and
+// closing the panel cancels the run.
+
+import type { AgentResult, ExtractedProduct, RunUsage, TraceEvent } from "./types";
+import type { PageDigest } from "./pageDigest";
+
+export const AGENT_PORT = "agent";
+
+export type PanelToWorker =
+  | { type: "RUN"; mode: "product_check" | "research"; userText: string; page: ExtractedProduct | null }
+  | { type: "CANCEL" }
+  | { type: "PING" };
+
+export type WorkerToPanel =
+  | { type: "TRACE"; event: TraceEvent }
+  | { type: "RESULT"; result: AgentResult; usage: RunUsage }
+  | { type: "ERROR"; code: string; message: string; usage?: RunUsage };
+
+export type ExtractResponse =
+  | { ok: true; product: ExtractedProduct; tabUrl: string }
+  | { ok: false; reason: "no_tab" | "unsupported_page" | "not_enabled" | "error"; message: string; tabUrl?: string };
+
+/** Service worker → offscreen document. */
+export interface DigestRequest {
+  target: "offscreen";
+  type: "DIGEST_HTML";
+  html: string;
+  url: string;
+}
+export type DigestResponse = { ok: true; digest: PageDigest } | { ok: false; error: string };
