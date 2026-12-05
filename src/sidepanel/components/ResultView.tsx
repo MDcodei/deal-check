@@ -1,4 +1,4 @@
-import type { Offer, ProductCheckResult, RunUsage } from "../../shared/types";
+import type { Offer, OtherColorOffer, ProductCheckResult, RunUsage } from "../../shared/types";
 import { formatUsd } from "../../shared/pricing";
 import { LabelPill, Money, SafeLink, hostOf } from "./bits";
 import { CheckedList } from "./CheckedList";
@@ -20,6 +20,7 @@ export function ProductCheckView({ result }: { result: ProductCheckResult }) {
       {result.warnings.length > 0 && <Warnings items={result.warnings} />}
       <h3>Offers found{result.thorough ? " (thorough)" : ""}</h3>
       <OffersTable offers={result.offers} />
+      <OtherColors offers={result.otherColors} flexible={result.colorFlexible} />
       <CheckedList entries={result.checked} />
     </section>
   );
@@ -93,6 +94,7 @@ export function OffersTable({ offers }: { offers: Offer[] }) {
               <div>
                 <LabelPill label={o.label} />
               </div>
+              {o.price !== null && <div className="muted small">{o.verifiedBy}</div>}
               <div className={`small ${o.confirmed ? "status-ok" : "muted"}`}>
                 {o.confirmed ? "✓ counts as confirmed" : "not confirmed"}
               </div>
@@ -107,13 +109,64 @@ export function OffersTable({ offers }: { offers: Offer[] }) {
 }
 
 function Stock({ offer: o }: { offer: Offer }) {
-  if (o.availability === "unknown" && !o.fulfillment) return <div className="muted small">stock not stated</div>;
   const bad = o.availability === "out of stock" || o.availability === "pickup only" || o.availability === "preorder";
+  const what = o.availability !== "unknown" ? o.availability : "stock not readable from the page";
+  const fulfillment = o.fulfillment && o.fulfillment.toLowerCase() !== o.availability ? ` · ${o.fulfillment}` : "";
+  const source = o.stockSource === "page data" ? " (from the store's page data)" : o.stockSource === "agent" ? " (as read by the agent)" : "";
   return (
     <div className={`small ${bad ? "warn-text" : "muted"}`}>
-      {o.availability !== "unknown" ? o.availability : "stock not stated"}
-      {o.fulfillment ? ` · ${o.fulfillment}` : ""}
+      {what}
+      {fulfillment}
+      <span className="muted">{source}</span>
     </div>
+  );
+}
+
+/** Same model, other colors, from sellers' own pages. Shown, not counted (unless flexible). */
+function OtherColors({ offers, flexible }: { offers: OtherColorOffer[]; flexible: boolean }) {
+  if (!offers.length) return null;
+  return (
+    <>
+      <h3>Other colors of the same model</h3>
+      <p className="muted small">
+        {flexible
+          ? 'Color is flexible is on: confirmed, in-stock colors below count toward the verdict.'
+          : "Not counted in the verdict (you're viewing a specific color). Turn on \"Color is flexible\" to count them."}
+      </p>
+      <table className="offers">
+        <tbody>
+          {offers.map((o, i) => (
+            <tr key={i}>
+              <td>
+                <div className="retailer">{o.color}</div>
+                <div className="muted small">{o.retailer}</div>
+                <Stock offer={o} />
+              </td>
+              <td className="num">
+                {o.price !== null ? (
+                  <SafeLink href={o.url}>
+                    <Money value={o.price} currency={o.currency} />
+                  </SafeLink>
+                ) : (
+                  <span className="muted">no price</span>
+                )}
+              </td>
+              <td>
+                <LabelPill label={o.label} />
+                {o.price !== null && <div className="muted small">{o.verifiedBy}</div>}
+                <div className={`small ${o.colorConfirmed ? "status-ok" : "muted"}`}>
+                  {o.colorConfirmed ? "✓ confirmed for this color" : "not confirmed"}
+                  {o.countsTowardVerdict ? " · counted (color is flexible)" : ""}
+                </div>
+                {o.issues.filter((x) => !/^other color/.test(x)).length > 0 && (
+                  <div className="warn-text small">{o.issues.filter((x) => !/^other color/.test(x)).join("; ")}</div>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 

@@ -60,6 +60,8 @@ Outcomes, per site, in "coverage" (checklist order, every site, including ones y
 - One offer per seller (and per condition/variant). Fill in "seller" exactly as the page states it, or null if it doesn't say.
 - Match the exact variant: same model and color as the page being checked. If a page shows another color or model, set same_variant "no" and name the variant. Never present a price for another variant, or a price range, or a price you only found in meta tags for a page with several variants, as this item's price. Use price_kind to say which it is.
 - Prices on search result pages are leads only; confirm them on the product page.
+- Other colors of the same model: report each one you find on a seller's own page as its own offer (same_variant "no", variant = the color). The app lists them separately and only counts them if the user says color is flexible.
+- fetch_page returns stockFromPageData and variantsFromPageData when the store embeds stock, delivery and prices for each variant in its page. Use them: they are the store's own data. If stock isn't readable anywhere, set availability "unknown".
 - Stores often have one URL per color. If a product page you read is another color or model (fetch_page then returns a variantNote and variantLinks), read the matching variant's URL before reporting a price.
 - Record stock and delivery: availability as stated ("out of stock", "pickup only", etc.) and fulfillment details (e.g. "Est. delivery Dec 16-17"). An out-of-stock offer can't make this a worse deal. Treat pickup-only offers with caution.
 - Don't include the page the user is viewing as an offer; the app adds it from the extracted data.

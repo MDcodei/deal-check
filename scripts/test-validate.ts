@@ -57,6 +57,8 @@ function evidence(attempts: FetchAttempt[], titles: Record<string, string> = {})
     fetchAttempts: attempts,
     pageTitles: new Map(Object.entries(titles).map(([u, t]) => [urlKey(u)!, t])),
     pageStock: new Map(),
+    pageData: [],
+    colorFlexible: false,
     history: [],
     thorough: false,
   };
@@ -168,9 +170,11 @@ test("Adorama silver from metadata is a different variant, not confirmed", () =>
     submit([offer({ retailer: "Adorama", url: ADORAMA, price: 398, price_kind: "metadata only", same_variant: "unknown" })], [], "Good deal"),
     ev,
   ) as ProductCheckResult;
-  const o = r.offers.find((x) => x.retailer === "Adorama")!;
-  assert.equal(o.variantMatch, "different");
+  assert.ok(!r.offers.some((x) => x.retailer === "Adorama"));
+  const o = r.otherColors.find((x) => x.retailer === "Adorama")!;
+  assert.equal(o.variantKind, "other color");
   assert.equal(o.confirmed, false);
+  assert.equal(o.colorConfirmed, false); // metadata-only price isn't confirmed even for silver
   assert.notEqual(row(r, "Adorama").status, "confirmed");
   assert.equal(r.verdict, "Not enough data");
 });
@@ -234,6 +238,62 @@ test("refurbished offer is not compared with a new item", () => {
   const r = finalizeResult("submit_product_check", submit([offer({ retailer: "Newegg", seller: "Sybershop", url, price: 198 })]), ev) as ProductCheckResult;
   assert.equal(r.verdict, "Not enough data");
   assert.match(r.offers.find((x) => x.retailer === "Newegg")!.issues.join(), /refurbished: not comparable/);
+});
+
+// Sony's Black page embeds every color's price, stock and delivery message.
+const SONY_PINK = "https://electronics.sony.com/audio/headphones/headband/p/wh1000xm5-p";
+const SONY_TITLE = "Sony WH-1000XM5 Premium Wireless Noise Cancelling Headphones | Black | Sony Electronics | WH1000XM5/B";
+function sonyEvidence() {
+  const ev = evidence([attempt(SONY, {})], { [SONY]: SONY_TITLE });
+  const d = (url: string, label: string | null, price: number, stock: "in stock" | "out of stock", delivery: string) => ({
+    url, label, code: null, price, currency: "USD", stock, delivery, source: "inline JSON" as const, readFrom: SONY,
+  });
+  ev.pageData = [
+    d(SONY, null, 198, "out of stock", "Out Of Stock"),
+    d(SONY_PINK, "Smoky Pink", 198, "in stock", "Est. Delivery Dec 16-17"),
+    d("https://electronics.sony.com/audio/headphones/headband/p/wh1000xm5-s", "Silver", 198, "out of stock", "Out Of Stock"),
+    d("https://electronics.sony.com/audio/headphones/headband/p/wh1000xm5-ples", null, 399.99, "out of stock", "Out Of Stock"),
+  ];
+  return ev;
+}
+const sonyOffers = [
+  offer({ retailer: "Sony", seller: "Sony", url: SONY, price: 198, variant: "Black", availability: "unknown" }),
+  offer({ retailer: "Sony", seller: "Sony", url: SONY_PINK, price: 198, variant: "Smoky Pink", same_variant: "no", availability: "unknown" }),
+];
+
+test("other colors: Pink listed separately with stock and delivery from page data; strict verdict", () => {
+  const r = finalizeResult("submit_product_check", submit(sonyOffers, [], "Good deal"), sonyEvidence()) as ProductCheckResult;
+  assert.ok(!r.offers.some((o) => o.url === SONY_PINK), "pink not among same-variant offers");
+  const pink = r.otherColors.find((o) => o.url === SONY_PINK)!;
+  assert.equal(pink.colorConfirmed, true);
+  assert.equal(pink.availability, "in stock");
+  assert.equal(pink.fulfillment, "Est. Delivery Dec 16-17");
+  assert.equal(pink.stockSource, "page data");
+  assert.equal(pink.countsTowardVerdict, false);
+  const silver = r.otherColors.find((o) => o.color === "Silver")!;
+  assert.equal(silver.verifiedBy.includes("page data"), true);
+  assert.ok(!r.otherColors.some((o) => o.url.endsWith("-ples")), "unnamed bundle variant skipped");
+  const black = r.offers.find((o) => o.url === SONY)!;
+  assert.equal(black.availability, "out of stock");
+  assert.equal(black.stockSource, "page data");
+  assert.equal(r.verdict, "Wait"); // Black is cheaper but can't ship; Pink doesn't count
+  assert.match(r.verdictNote ?? "", /Same model in Smoky Pink is \$198\.00 at Sony, in stock for delivery \(Est\. Delivery Dec 16-17\)/);
+});
+
+test('"Color is flexible": Pink counts, labeled as another color', () => {
+  const ev = sonyEvidence();
+  ev.colorFlexible = true;
+  const r = finalizeResult("submit_product_check", submit(sonyOffers, [], "Good deal"), ev) as ProductCheckResult;
+  assert.equal(r.otherColors.find((o) => o.url === SONY_PINK)!.countsTowardVerdict, true);
+  assert.equal(r.verdict, "Better elsewhere");
+  assert.match(r.verdictNote ?? "", /Smoky Pink \(another color, counted because "Color is flexible" is on\)/);
+});
+
+test("page-data variants from another model's page are not added", () => {
+  const ev = sonyEvidence();
+  ev.pageTitles.set(urlKey(SONY)!, "Sony WH-1000XM4 Wireless Headphones | Black");
+  const r = finalizeResult("submit_product_check", submit([]), ev) as ProductCheckResult;
+  assert.equal(r.otherColors.length, 0);
 });
 
 console.log(`\n${n} validator checks passed`);

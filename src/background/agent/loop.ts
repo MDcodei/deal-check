@@ -37,6 +37,8 @@ export interface RunInput {
   page?: ExtractedProduct | null;
   /** Thorough product check: refurb/open-box, bundles, coupons; higher limits. */
   thorough?: boolean;
+  /** Same-model offers in other colors may count toward the verdict. */
+  colorFlexible?: boolean;
 }
 
 export interface LoopDeps {
@@ -173,6 +175,9 @@ function firstUserMessage(input: RunInput, history: PriceObservation[]): string 
     "```",
     p?.price == null ? "No price could be extracted from the page; don't invent one." : "",
     historyLine(history),
+    input.colorFlexible
+      ? "Color is flexible for me: the same model in another color is acceptable. Still report each offer's real variant and set same_variant to 'no' for other colors."
+      : "",
     mfrStoreLine(p ?? null),
     "Is this a good deal? Work through the full coverage checklist, in order.",
     input.userText ? `My note: ${input.userText}` : "",
@@ -235,6 +240,8 @@ async function run(
     pageStock: new Map(),
     history,
     thorough,
+    pageData: [],
+    colorFlexible: input.mode === "product_check" && !!input.colorFlexible,
   };
   const pendingWebFetch = new Map<string, string>(); // server_tool_use id → url
   const messages: Msg[] = [{ role: "user", content: firstUserMessage(input, history ?? []) }];
@@ -441,6 +448,8 @@ async function executeClientTool(
           notFound: searchState === "no_results",
         });
         rememberRead(ev, [url, d.url], `${d.pageTitle ?? ""} ${d.product.title ?? ""}`, [], isSearch ? "" : d.text);
+        if (!isSearch) for (const v of d.variantData) ev.pageData.push({ ...v, readFrom: d.url });
+        const ownData = d.variantData.find((v) => urlKey(v.url) === urlKey(d.url));
         const p = d.product;
         trace(p.price != null ? `Read ${hostOf(url)}: found ${p.currency ?? ""} ${p.price}` : `Read ${hostOf(url)}: no price found`, "fetch_page");
         return ok({
@@ -461,6 +470,20 @@ async function executeClientTool(
           },
           pageTitle: d.pageTitle,
           ...variantHint(ev, d),
+          ...(isSearch || !d.variantData.length
+            ? {}
+            : {
+                stockFromPageData: ownData
+                  ? { stock: ownData.stock, delivery: ownData.delivery, price: ownData.price }
+                  : "not in the page's embedded data",
+                variantsFromPageData: d.variantData.map((v) => ({
+                  label: v.label,
+                  price: v.price,
+                  stock: v.stock,
+                  delivery: v.delivery,
+                  url: v.url,
+                })),
+              }),
           pageText: d.text,
           pageTextTruncated: d.truncated,
           ...(isSearch ? { searchResultLinks: d.links.slice(0, 25) } : {}),

@@ -81,7 +81,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       await checkBudget();
       const out = await runAgent(
-        { mode: msg.mode, userText: msg.userText, page: msg.page, thorough: msg.thorough },
+        { mode: msg.mode, userText: msg.userText, page: msg.page, thorough: msg.thorough, colorFlexible: msg.colorFlexible },
         {
           apiKey,
           tools: extensionTools,

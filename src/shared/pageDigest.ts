@@ -3,6 +3,7 @@
 // Runs in the offscreen document (DOMParser) and in Node tests (linkedom).
 
 import { extractProduct } from "./extract";
+import { extractVariantData, type VariantData } from "./pageData";
 import type { ExtractedProduct } from "./types";
 
 export interface PageDigest {
@@ -21,6 +22,11 @@ export interface PageDigest {
    * differ only at the end, like …/wh1000xm5-b vs …/wh1000xm5-p), with labels.
    */
   variantLinks: { label: string; url: string }[];
+  /**
+   * Per-variant price / stock / delivery from data the page embeds (inline
+   * JSON, JSON-LD), labeled with swatch names where the data has none.
+   */
+  variantData: VariantData[];
 }
 
 const NOISE = "script,style,noscript,svg,iframe,template,header,footer,nav,form,[aria-hidden='true']";
@@ -36,6 +42,7 @@ export function digestDocument(doc: Document, url: string, maxChars = 6000): Pag
     text = (clone.textContent ?? "").replace(/[ \t\r\f\v]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
   }
   const truncated = text.length > maxChars;
+  const variantLinks = collectVariantLinks(doc, url);
   return {
     url,
     pageTitle: doc.title?.trim() || null,
@@ -44,8 +51,22 @@ export function digestDocument(doc: Document, url: string, maxChars = 6000): Pag
     truncated,
     links: collectLinks(doc, url),
     searchTemplate: findSearchTemplate(doc, url),
-    variantLinks: collectVariantLinks(doc, url),
+    variantLinks,
+    variantData: extractVariantData(doc, url).map((v) => ({
+      ...v,
+      label: v.label ?? variantLinks.find((l) => samePath(l.url, v.url))?.label ?? null,
+    })),
   };
+}
+
+function samePath(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.hostname === y.hostname && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, "");
+  } catch {
+    return false;
+  }
 }
 
 function collectVariantLinks(doc: Document, base: string, max = 12): { label: string; url: string }[] {

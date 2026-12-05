@@ -12,6 +12,7 @@ import {
   registrableDomain,
 } from "../../shared/checklist";
 import { isStoreSearchUrl, type SearchPageState } from "../../shared/storeDirectory";
+import type { VariantData } from "../../shared/pageData";
 import type {
   AgentResult,
   Availability,
@@ -19,6 +20,7 @@ import type {
   CheckedStatus,
   ExtractedProduct,
   Offer,
+  OtherColorOffer,
   PriceLabel,
   PriceObservation,
   Preferences,
@@ -52,6 +54,11 @@ export interface FetchAttempt {
   notFound: boolean;
 }
 
+export interface PageDataEntry extends VariantData {
+  /** The page whose HTML embedded this entry. */
+  readFrom: string;
+}
+
 export interface Evidence {
   page: ExtractedProduct | null;
   prefs: Preferences;
@@ -65,6 +72,10 @@ export interface Evidence {
   pageTitles: Map<string, string>;
   /** urlKey → stock wording found in the text of pages read this run. */
   pageStock: Map<string, string>;
+  /** Per-variant price/stock/delivery embedded in pages read this run. */
+  pageData: PageDataEntry[];
+  /** "Color is flexible": other-color offers may count toward the verdict. */
+  colorFlexible: boolean;
   /** Price history read from storage before the run (product checks). */
   history: PriceObservation[] | null;
   thorough: boolean;
@@ -201,6 +212,11 @@ function supportedLabel(o: Offer, ev: Evidence, mfrDomain: string | null): Price
   }
   const read = ev.fetchedUrls.has(key);
   if (read) return isSellersOwnDomain(o.url, o.retailer, mfrDomain) ? "fetched from retailer page" : "from third-party tracker";
+  // Not opened itself, but the store's own embedded variant data (read on a
+  // sibling page) lists this exact URL at this price.
+  const pd = pageDataFor(ev, o.url);
+  if (pd && o.price !== null && pd.price !== null && Math.abs(pd.price - o.price) < 0.005)
+    return isSellersOwnDomain(o.url, o.retailer, mfrDomain) ? "fetched from retailer page" : "from third-party tracker";
   if (ev.searchUrls.has(key)) return "from search snippet";
   return null;
 }
@@ -228,9 +244,11 @@ function commonPrefix(a: string, b: string): number {
   return i;
 }
 
-/** "conflict": evidence shows another color or a sibling model number. */
-export function variantCheck(page: ExtractedProduct | null, evidenceText: string): "match" | "conflict" | "unknown" {
-  if (!page?.title || !evidenceText.trim()) return "unknown";
+type Check = "match" | "conflict" | "unknown";
+
+/** Color and model compared separately against the product being checked. */
+export function variantDetail(page: ExtractedProduct | null, evidenceText: string): { color: Check; model: Check } {
+  if (!page?.title || !evidenceText.trim()) return { color: "unknown", model: "unknown" };
   const pageColors = colorsIn(page.title);
   const evColors = colorsIn(evidenceText);
   const pageModels = modelTokens(`${page.title} ${page.mpn ?? ""}`);
@@ -241,10 +259,17 @@ export function variantCheck(page: ExtractedProduct | null, evidenceText: string
     evModels.some((e) =>
       pageModels.some((p) => !e.startsWith(p) && !p.startsWith(e) && commonPrefix(e, p) >= Math.min(e.length, p.length) - 1),
     );
-  const colorConflict = pageColors.size > 0 && evColors.size > 0 && ![...evColors].some((c) => pageColors.has(c));
-  if (modelConflict || colorConflict) return "conflict";
-  if (pageColors.size > 0 && [...evColors].some((c) => pageColors.has(c))) return "match";
-  if (pageColors.size === 0 && modelMatch) return "match";
+  const color: Check =
+    pageColors.size === 0 || evColors.size === 0 ? "unknown" : [...evColors].some((c) => pageColors.has(c)) ? "match" : "conflict";
+  return { color, model: modelConflict ? "conflict" : modelMatch ? "match" : "unknown" };
+}
+
+/** "conflict": evidence shows another color or a sibling model number. */
+export function variantCheck(page: ExtractedProduct | null, evidenceText: string): Check {
+  const d = variantDetail(page, evidenceText);
+  if (d.model === "conflict" || d.color === "conflict") return "conflict";
+  if (d.color === "match") return "match";
+  if (colorsIn(page?.title ?? "").size === 0 && d.model === "match") return "match";
   return "unknown";
 }
 
@@ -296,6 +321,9 @@ function pageOffer(ev: Evidence): Offer | null {
     fulfillment: null,
     confirmed: true,
     issues: [],
+    verifiedBy: "extracted from the page you're viewing",
+    variantKind: "same",
+    stockSource: p.availability ? "page data" : null,
   };
 }
 
@@ -327,9 +355,87 @@ function dedupeOffers(offers: Offer[]): Offer[] {
   return [...byKey.values()];
 }
 
-function enforceOffers(raw: Obj[], ev: Evidence, notes: string[], mfrDomain: string | null, withPage: boolean): Offer[] {
+/** Embedded variant data for a URL: exact match (path + query), else the only entry for that path. */
+function exactKey(u: string): string | null {
+  const k = urlKey(u);
+  if (!k) return null;
+  try {
+    return k + new URL(u).search;
+  } catch {
+    return k;
+  }
+}
+
+function pageDataFor(ev: Evidence, url: string): PageDataEntry | undefined {
+  const ek = exactKey(url);
+  const exact = ev.pageData.find((d) => exactKey(d.url) === ek);
+  if (exact) return exact;
+  const k = urlKey(url);
+  const byPath = ev.pageData.filter((d) => urlKey(d.url) === k);
+  return new Set(byPath.map((d) => exactKey(d.url))).size === 1 ? byPath[0] : undefined;
+}
+
+function hostOf(u: string): string {
+  try {
+    return new URL(u).hostname.replace(/^www\./, "");
+  } catch {
+    return u;
+  }
+}
+
+function pathOf(u: string): string {
+  try {
+    return new URL(u).pathname;
+  } catch {
+    return u;
+  }
+}
+
+function describeSource(o: Offer, ev: Evidence): string {
+  if (o.price === null) return "no price";
+  switch (o.label) {
+    case "verified on page":
+      return "extracted from the page you're viewing";
+    case "fetched from retailer page": {
+      const k = urlKey(o.url);
+      const a = ev.fetchAttempts.find((x) => x.ok && urlKey(x.url) === k);
+      const pd = pageDataFor(ev, o.url);
+      if (!a && pd) return `${hostOf(o.url)}'s own page data (variant list embedded in ${pathOf(pd.readFrom)})`;
+      return `read on ${hostOf(o.url)}'s own product page${a ? ` (${a.tool === "web_fetch" ? "via Anthropic's fetcher" : "from your browser"})` : ""}`;
+    }
+    case "from third-party tracker":
+      return `seen on ${hostOf(o.url)}, a third-party site`;
+    default:
+      return "seen only in a search result snippet";
+  }
+}
+
+function kindOf(o: Offer, page: ExtractedProduct | null, codeText: string): Offer["variantKind"] {
+  if (o.variantMatch === "same") return "same";
+  if (!page) return o.variantMatch === "different" ? "other model" : "unknown";
+  const d = variantDetail(page, codeText);
+  if (d.model === "conflict") return "other model";
+  if (d.color === "conflict") return "other color";
+  return o.variantMatch === "different" ? "other model" : "unknown";
+}
+
+interface Enforced {
+  offers: Offer[];
+  /** Offers whose price is confirmed for their own color (used for other-color offers). */
+  colorConfirmed: Set<Offer>;
+}
+
+function enforceOffers(
+  raw: Obj[],
+  ev: Evidence,
+  notes: string[],
+  mfr: { name: string; domain: string | null } | null,
+  withPage: boolean,
+): Enforced {
   const out: Offer[] = [];
+  const colorConfirmed = new Set<Offer>();
   const keys = pageKeys(ev);
+  const mfrDomain = mfr?.domain ?? null;
   let hiddenAvoided = 0;
   let hiddenMarketplace = 0;
   const page = withPage ? pageOffer(ev) : null;
@@ -337,8 +443,7 @@ function enforceOffers(raw: Obj[], ev: Evidence, notes: string[], mfrDomain: str
   for (const r of raw) {
     const url = String(r.url);
     if (page && keys.has(urlKey(url) ?? "")) {
-      // The agent's copy of the viewed page: keep only its note, and the seller
-      // if the extractor couldn't find one.
+      // The agent's copy of the viewed page: keep only the seller if the extractor couldn't find one.
       if (!page.seller && isStr(r.seller)) page.seller = r.seller;
       continue;
     }
@@ -360,6 +465,9 @@ function enforceOffers(raw: Obj[], ev: Evidence, notes: string[], mfrDomain: str
       fulfillment: (r.fulfillment as string | null) ?? null,
       confirmed: false,
       issues: [],
+      verifiedBy: "",
+      variantKind: "unknown",
+      stockSource: null,
     };
 
     if (matchesAny(o.retailer, o.url, ev.prefs.avoidedRetailers)) {
@@ -381,23 +489,37 @@ function enforceOffers(raw: Obj[], ev: Evidence, notes: string[], mfrDomain: str
       }
     }
 
-    // Variant: the code check (titles of pages actually read + stated variant) can only make it stricter.
-    const evidenceText = [ev.pageTitles.get(urlKey(o.url) ?? "") ?? "", o.variant ?? ""].join(" ");
-    const code = withPage ? variantCheck(ev.page, evidenceText) : "unknown";
-    if (code === "conflict" && o.variantMatch !== "different") {
-      o.variantMatch = "different";
-      o.issues.push("different variant detected from the page title");
+    // Stock: the store's embedded data beats page wording, which beats the agent's reading.
+    const key = urlKey(o.url) ?? "";
+    const pd = pageDataFor(ev, o.url);
+    const stockWords = ev.pageStock.get(key);
+    if (pd) {
+      o.availability = pd.stock;
+      o.fulfillment = pd.delivery ?? o.fulfillment;
+      o.stockSource = "page data";
+      if (pd.stock === "out of stock") o.issues.push("out of stock for delivery in the store's data; store pickup isn't included in it");
+      if (!o.variant && pd.label) o.variant = pd.label;
+      if (pd.price !== null && o.price !== null && Math.abs(pd.price - o.price) > 0.005)
+        o.issues.push(`the store's page data shows ${pd.price.toFixed(2)} for this variant`);
+    } else if (stockWords && (o.availability === "unknown" || o.availability === "in stock")) {
+      if (o.availability === "unknown") {
+        o.availability = "out of stock";
+        o.issues.push(`page says "${stockWords}" (not available for delivery; pickup may differ)`);
+      } else o.issues.push(`page also says "${stockWords}"`);
+      o.stockSource = "page text";
+    } else if (o.availability !== "unknown") {
+      o.stockSource = "agent";
     }
 
-    // Stock and condition as written on the page itself, when the agent left them vague.
-    const key = urlKey(o.url) ?? "";
-    const stockWords = ev.pageStock.get(key);
-    if (stockWords && o.availability === "unknown") {
-      o.availability = "out of stock";
-      o.issues.push(`page says "${stockWords}" (not available for delivery; pickup may differ)`);
-    } else if (stockWords && o.availability === "in stock") {
-      o.issues.push(`page also says "${stockWords}"`);
+    // Variant: code checks (titles of pages read, stated variant, page-data label) only make it stricter.
+    const codeText = [ev.pageTitles.get(key) ?? "", o.variant ?? "", pd?.label ?? ""].join(" ");
+    const code = withPage ? variantCheck(ev.page, codeText) : "unknown";
+    if (code === "conflict" && o.variantMatch !== "different") {
+      o.variantMatch = "different";
+      o.issues.push("different variant detected from the page");
     }
+    o.variantKind = withPage ? kindOf(o, ev.page, codeText) : o.variantMatch === "same" ? "same" : "unknown";
+
     const titleUsed = (ev.pageTitles.get(key) ?? "").match(USED_RE);
     if (titleUsed && !USED_RE.test(o.condition ?? "")) {
       if (o.condition) o.issues.push(`page title says ${titleUsed[1].toLowerCase()}, not ${o.condition}`);
@@ -407,31 +529,82 @@ function enforceOffers(raw: Obj[], ev: Evidence, notes: string[], mfrDomain: str
       o.issues.push(`${o.condition}: not comparable to a new item`);
 
     const ownPage = o.label === "fetched from retailer page";
+    const searchPage = isStoreSearchUrl(o.url);
+    const metadataOk = o.priceKind !== "metadata" || code === "match" || (pd?.price != null && pd.price === o.price);
     if (o.price !== null) {
       if (!ownPage) o.issues.push(o.label === "from third-party tracker" ? "price from a third-party site" : "price only in a search snippet");
-      if (o.variantMatch === "different") o.issues.push(`different variant${o.variant ? ` (${o.variant})` : ""}`);
+      if (o.variantKind === "other color") o.issues.push(`other color${o.variant ? ` (${o.variant})` : ""}`);
+      else if (o.variantMatch === "different") o.issues.push(`different variant${o.variant ? ` (${o.variant})` : ""}`);
       else if (o.variantMatch === "unknown" && withPage) o.issues.push("not confirmed to be the same variant");
       if (o.priceKind === "range") o.issues.push("a price range, not a single price");
-      if (o.priceKind === "metadata" && code !== "match")
-        o.issues.push("price only in page metadata, which may belong to another variant");
+      if (!metadataOk) o.issues.push("price only in page metadata, which may belong to another variant");
+      if (searchPage) o.issues.push("price from a search results page, not the product page");
     }
-    o.confirmed =
-      o.price !== null &&
-      ownPage &&
-      (o.variantMatch === "same" || !withPage) &&
-      o.priceKind !== "range" &&
-      !(o.priceKind === "metadata" && code !== "match");
-    if (o.price !== null && isStoreSearchUrl(o.url)) {
-      // Search result tiles mix colors and models; only a product page confirms.
-      o.confirmed = false;
-      o.issues.push("price from a search results page, not the product page");
-    }
+    const priceOk = o.price !== null && ownPage && o.priceKind !== "range" && metadataOk && !searchPage;
+    o.confirmed = priceOk && (o.variantMatch === "same" || !withPage);
+    if (priceOk && o.variantKind === "other color") colorConfirmed.add(o);
     o.totalCost = o.price !== null && o.shipping !== null ? Math.round((o.price + o.shipping) * 100) / 100 : null;
+    o.verifiedBy = describeSource(o, ev);
+    if (o.stockSource === "page data") o.verifiedBy += "; stock from the store's page data";
     out.push(o);
   }
+
+  // Variants listed in a store's own embedded data (e.g. Sony's color list on a
+  // product page) that the agent didn't report as offers.
+  if (withPage && ev.page) {
+    const seen = new Set(out.map((o) => exactKey(o.url)));
+    for (const d of ev.pageData) {
+      const ek = exactKey(d.url);
+      const dom = registrableDomain(d.url);
+      if (!ek || seen.has(ek) || !dom || isTrackerDomain(dom) || d.price === null || keys.has(urlKey(d.url) ?? "")) continue;
+      if (out.some((o) => urlKey(o.url) === urlKey(d.url) && pageDataFor(ev, o.url) === d)) continue;
+      // Only variants of the same model: the page that embedded them must be this model.
+      const host = variantDetail(ev.page, ev.pageTitles.get(urlKey(d.readFrom) ?? "") ?? "");
+      if (host.model !== "match") continue;
+      const label = d.label ?? (urlKey(d.url) === urlKey(d.readFrom) ? (ev.pageTitles.get(urlKey(d.url) ?? "") ?? null) : null);
+      if (!label) continue;
+      const det = variantDetail(ev.page, label);
+      if (det.color === "unknown" || det.model === "conflict") continue; // e.g. bundles with no color name
+      seen.add(ek);
+      const same = det.color === "match";
+      const isMfr = !!mfrDomain && registrableDomain(mfrDomain.includes("://") ? mfrDomain : `https://${mfrDomain}`) === dom;
+      // Reuse the name already used for this store, so one seller reads as one seller.
+      const sameStore = out.find((x) => registrableDomain(x.url) === dom);
+      const o: Offer = {
+        retailer: sameStore?.retailer ?? (isMfr && mfr ? mfr.name : siteName(d.url)),
+        price: d.price,
+        currency: d.currency ?? ev.page.currency,
+        shipping: null,
+        totalCost: null,
+        url: d.url,
+        label: "fetched from retailer page",
+        seller: sameStore?.seller ?? (isMfr && mfr ? mfr.name : null),
+        condition: null,
+        note: null,
+        variant: d.label ?? [...colorsIn(label)].join(" "),
+        variantMatch: same ? "same" : "different",
+        priceKind: "single",
+        availability: d.stock,
+        fulfillment: d.delivery,
+        confirmed: same,
+        issues: [
+          ...(same ? [] : [`other color (${d.label ?? label})`]),
+          ...(d.stock === "out of stock" ? ["out of stock for delivery in the store's data; store pickup isn't included in it"] : []),
+        ],
+        verifiedBy: `${hostOf(d.url)}'s own page data (variant list embedded in ${pathOf(d.readFrom)})`,
+        variantKind: same ? "same" : "other color",
+        stockSource: "page data",
+      };
+      if (!same) colorConfirmed.add(o);
+      out.push(o);
+    }
+  }
+
   if (hiddenAvoided) notes.push(`Hid ${hiddenAvoided} offer(s) from retailers you avoid.`);
   if (hiddenMarketplace) notes.push(`Hid ${hiddenMarketplace} offer(s) from third-party marketplace sellers (per your settings).`);
-  return dedupeOffers(page ? [page, ...out] : out);
+  const offers = dedupeOffers(page ? [page, ...out] : out);
+  for (const o of colorConfirmed) if (!offers.includes(o)) colorConfirmed.delete(o);
+  return { offers, colorConfirmed };
 }
 
 // --- Verdict ---------------------------------------------------------------------
@@ -445,10 +618,32 @@ const money = (o: Offer) => `${o.currency === "USD" || !o.currency ? "$" : `${o.
  * overrides "Good deal" when a confirmed, buyable offer is clearly cheaper.
  */
 export function enforceVerdict(r: ProductCheckResult, ev: Evidence): void {
+  verdictCore(r, ev);
+  // Strict rule stays: other colors never confirm a verdict unless the user
+  // said color is flexible. But a cheaper one that ships is worth knowing.
+  if (r.colorFlexible) return;
+  const pagePrice = ev.page?.price ?? null;
+  const best = r.otherColors
+    .filter((o) => o.colorConfirmed && isComparable(o, ev) && (o.availability === "in stock" || o.availability === "limited stock"))
+    .sort((a, b) => effectivePrice(a) - effectivePrice(b))[0];
+  if (!best || pagePrice === null || effectivePrice(best) >= pagePrice - Math.max(1, pagePrice * 0.01)) return;
+  const delivery = best.fulfillment ? ` (${best.fulfillment})` : "";
+  const note = `Same model in ${best.color} is ${money(best)} at ${best.retailer}, in stock for delivery${delivery}. Turn on "Color is flexible" to count other colors.`;
+  r.verdictNote = [r.verdictNote, note].filter(Boolean).join(" ");
+}
+
+const isComparable = (o: Offer, ev: Evidence) =>
+  !(o.condition && USED_RE.test(o.condition) && !USED_RE.test(ev.page?.condition ?? ""));
+
+function verdictCore(r: ProductCheckResult, ev: Evidence): void {
   const keys = pageKeys(ev);
   const competitors = r.offers.filter((o) => o.price !== null && !keys.has(urlKey(o.url) ?? ""));
-  const comparable = (o: Offer) => !(o.condition && USED_RE.test(o.condition) && !USED_RE.test(ev.page?.condition ?? ""));
-  const usable = competitors.filter((o) => o.confirmed && comparable(o) && o.availability !== "out of stock");
+  const comparable = (o: Offer) => isComparable(o, ev);
+  const flexible = r.otherColors.filter((o) => o.countsTowardVerdict);
+  const usable = [
+    ...competitors.filter((o) => o.confirmed && comparable(o) && o.availability !== "out of stock"),
+    ...flexible,
+  ];
   const unavailable = competitors.filter((o) => o.confirmed && comparable(o) && o.availability === "out of stock");
   const outOfStock = unavailable.length;
   const wrongVariant = competitors.filter((o) => o.variantMatch === "different").length;
@@ -501,7 +696,10 @@ export function enforceVerdict(r: ProductCheckResult, ev: Evidence): void {
   if (pagePrice !== null) {
     const clearlyCheaper = effectivePrice(best) < pagePrice - Math.max(1, pagePrice * 0.01);
     if (r.verdict === "Good deal" && clearlyCheaper) {
-      r.verdictNote = `Changed from "Good deal": ${best.retailer}${best.seller && !best.retailer.toLowerCase().includes(best.seller.toLowerCase()) ? ` (sold by ${best.seller})` : ""} has the same item for ${money(best)}${pickup}, confirmed on its own page, which is lower than this page's ${pagePrice.toFixed(2)}.`;
+      const what = flexible.includes(best as OtherColorOffer)
+        ? `the same model in ${(best as OtherColorOffer).color} (another color, counted because "Color is flexible" is on)`
+        : "the same item";
+      r.verdictNote = `Changed from "Good deal": ${best.retailer}${best.seller && !best.retailer.toLowerCase().includes(best.seller.toLowerCase()) ? ` (sold by ${best.seller})` : ""} has ${what} for ${money(best)}${pickup}, confirmed on its own page, which is lower than this page's ${pagePrice.toFixed(2)}.`;
       r.verdict = "Better elsewhere";
     } else if (r.verdict === "Better elsewhere" && !clearlyCheaper) {
       r.verdictNote =
@@ -538,7 +736,13 @@ function sellerIsSite(o: Offer, s: SiteSpec): boolean | null {
   return s.aliases.some((a) => n.includes(norm(a))) || s.domains.some((d) => n.includes(norm(d.split(".")[0])));
 }
 
-function buildChecked(specs: SiteSpec[], coverage: Obj[], offers: Offer[], ev: Evidence): CheckedEntry[] {
+function buildChecked(
+  specs: SiteSpec[],
+  coverage: Obj[],
+  offers: Offer[],
+  ev: Evidence,
+  otherColors: OtherColorOffer[] = [],
+): CheckedEntry[] {
   const pageDomain = ev.page ? registrableDomain(ev.page.url) : null;
   const marketplace: { spec: SiteSpec; offer: Offer }[] = [];
 
@@ -629,6 +833,9 @@ function buildChecked(specs: SiteSpec[], coverage: Obj[], offers: Offer[], ev: E
         parts.push("agent reported no listing, but no store search or product URL confirmed it's absent");
     }
 
+    const colors = otherColors.filter((o) => o.colorConfirmed && inDomains(o.url));
+    if (colors.length)
+      parts.push(`other colors: ${colors.map((o) => `${o.color} ${money(o)} (${o.availability === "unknown" ? "stock not readable" : o.availability})`).join(", ")}`);
     const note = isStr(model?.note) && model!.note.trim() ? ` — agent: ${model!.note.trim()}` : "";
     return {
       site: s.site,
@@ -740,7 +947,20 @@ export function finalizeResult(toolName: string, input: unknown, ev: Evidence): 
     const m = i.manufacturer as Obj;
     const mfrName = String(m.name).trim();
     const mfrDomain = isStr(m.domain) && m.domain.trim() ? m.domain.trim() : null;
-    const offers = enforceOffers(i.offers as Obj[], ev, notes, mfrDomain, true);
+    const enforced = enforceOffers(i.offers as Obj[], ev, notes, mfrName ? { name: mfrName, domain: mfrDomain } : null, true);
+    const offers = enforced.offers.filter((o) => o.variantKind !== "other color");
+    const otherColors: OtherColorOffer[] = enforced.offers
+      .filter((o) => o.variantKind === "other color")
+      .map((o) => {
+        const colorConfirmed = enforced.colorConfirmed.has(o);
+        return {
+          ...o,
+          color: o.variant ?? "another color",
+          colorConfirmed,
+          countsTowardVerdict: ev.colorFlexible && colorConfirmed && isComparable(o, ev) && o.availability !== "out of stock",
+        };
+      })
+      .sort((a, b) => Number(b.colorConfirmed) - Number(a.colorConfirmed) || (a.price ?? Infinity) - (b.price ?? Infinity));
 
     const mfrReg = mfrDomain ? registrableDomain(mfrDomain) : null;
     const specs: SiteSpec[] = [
@@ -753,7 +973,7 @@ export function finalizeResult(toolName: string, input: unknown, ev: Evidence): 
       },
       ...CHECKLIST.map((c) => ({ site: c.name, key: c.key, role: "checklist" as const, domains: c.domains, aliases: c.aliases })),
     ];
-    const checked = buildChecked(specs, i.coverage as Obj[], offers, ev);
+    const checked = buildChecked(specs, i.coverage as Obj[], offers, ev, otherColors);
 
     // "Attempted" means a targeted search or a page read, not a price that
     // happened to show up in some other search; "doesn't sell this" is an allowed skip.
@@ -775,6 +995,8 @@ export function finalizeResult(toolName: string, input: unknown, ev: Evidence): 
       warnings: [...coverageWarnings, ...(i.warnings as string[]).filter((w) => !/price history|recorded history/i.test(w)), ...notes],
       manufacturer: mfrName ? { name: mfrName, domain: mfrDomain } : null,
       checked,
+      otherColors,
+      colorFlexible: ev.colorFlexible,
       historyNote: historyNote(ev),
       thorough: ev.thorough,
     };
@@ -790,7 +1012,7 @@ export function finalizeResult(toolName: string, input: unknown, ev: Evidence): 
         rank: p.rank as number,
         name: String(p.name),
         why: String(p.why),
-        offers: enforceOffers(p.offers as Obj[], ev, notes, null, false),
+        offers: enforceOffers(p.offers as Obj[], ev, notes, null, false).offers,
       }))
       .sort((a, b) => a.rank - b.rank),
     caveats: [...new Set([...(i.caveats as string[]), ...notes])],

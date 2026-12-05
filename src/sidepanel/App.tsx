@@ -10,6 +10,7 @@ import { BrandStoreAccess } from "./components/BrandStoreAccess";
 import { ProductCheckView, RunCost } from "./components/ResultView";
 import { Trace } from "./components/Trace";
 import { CostEstimate } from "./components/CostEstimate";
+import { useColorFlexible } from "../shared/useColorFlexible";
 import { useAgentRun } from "./useAgentRun";
 
 export function App() {
@@ -18,6 +19,7 @@ export function App() {
   const [checked, setChecked] = useState<ExtractedProduct | null>(null);
   const [note, setNote] = useState("");
   const [thorough, setThorough] = useState(false);
+  const [colorFlexible, setColorFlexible] = useColorFlexible();
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [spend, setSpend] = useState<Spend | null>(null);
   const [cap, setCap] = useState<number | null>(null);
@@ -73,7 +75,7 @@ export function App() {
   const onCheck = () => {
     if (!product) return;
     setChecked(product);
-    start("product_check", note.trim(), product, thorough);
+    start("product_check", note.trim(), product, thorough, colorFlexible);
   };
 
   const onNewCheck = () => {
@@ -137,6 +139,10 @@ export function App() {
           <label className="toggle small">
             <input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} />
             Thorough: also check refurbished/open-box, bundles and coupon pricing (slower, costs more)
+          </label>
+          <label className="toggle small">
+            <input type="checkbox" checked={colorFlexible} onChange={(e) => setColorFlexible(e.target.checked)} />
+            Color is flexible: the same model in another color may count toward the verdict (labeled)
           </label>
           <CostEstimate
             kind={thorough ? "product_check_thorough" : "product_check"}

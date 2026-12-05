@@ -21,6 +21,11 @@ export interface Settings {
   monthlyCapUsd: number;
   /** Retailer domains the user has enabled (host permissions + content script). */
   retailers: string[];
+  /**
+   * "Color is flexible": same-model offers in other colors may count toward
+   * the verdict (clearly labeled). Off by default.
+   */
+  colorFlexible: boolean;
 }
 
 export interface Spend {
@@ -69,6 +74,7 @@ export async function getSettings(): Promise<Settings> {
   return {
     monthlyCapUsd: s?.monthlyCapUsd ?? DEFAULT_MONTHLY_CAP_USD,
     retailers: s?.retailers ?? DEFAULT_RETAILERS,
+    colorFlexible: s?.colorFlexible ?? false,
   };
 }
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {

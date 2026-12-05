@@ -65,6 +65,21 @@ export interface Offer {
   confirmed: boolean;
   /** Why it isn't confirmed, or other code-detected problems. */
   issues: string[];
+  /** How the price was verified, in plain words (shown next to the label). */
+  verifiedBy: string;
+  /** Same variant, or the same model in another color, or another model. */
+  variantKind: "same" | "other color" | "other model" | "unknown";
+  /** Where the stock status came from; null when it couldn't be read. */
+  stockSource: "page data" | "page text" | "agent" | null;
+}
+
+/** Same model, different color, found on a seller's own page. */
+export interface OtherColorOffer extends Offer {
+  color: string;
+  /** Price confirmed for that color on the seller's own page. */
+  colorConfirmed: boolean;
+  /** Counted toward the verdict (only when "Color is flexible" is on). */
+  countsTowardVerdict: boolean;
 }
 
 export type Availability = "in stock" | "out of stock" | "pickup only" | "limited stock" | "preorder" | "unknown";
@@ -107,6 +122,9 @@ export interface ProductCheckResult {
   warnings: string[];
   manufacturer: { name: string; domain: string | null } | null;
   checked: CheckedEntry[];
+  /** Same model in other colors, from sellers' own pages. Never confirms a verdict unless colorFlexible. */
+  otherColors: OtherColorOffer[];
+  colorFlexible: boolean;
   /** Deterministic line about this extension's recorded price history. */
   historyNote: string;
   thorough: boolean;
