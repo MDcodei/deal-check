@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { Offer } from "../../shared/types";
 import { Collapse, ConfirmBadge, LabelPill, Money, SafeLink, Stock, hostOf } from "./bits";
 import { Chevron, External } from "./icons";
+import { AddToCartButton } from "./AddToCartButton";
 
 const rank = (o: Offer) =>
   o.confirmed && o.label !== "verified on page" && o.availability !== "out of stock" && !o.issues.some((i) => /not comparable/.test(i))
@@ -13,7 +14,7 @@ const rank = (o: Offer) =>
         : 3;
 const priceOf = (o: Offer) => o.totalCost ?? o.price ?? Infinity;
 
-export function OfferCards({ offers }: { offers: Offer[] }) {
+export function OfferCards({ offers, productTitle }: { offers: Offer[]; productTitle: string }) {
   if (!offers.length) return <p className="card empty">No comparable offers could be found and confirmed.</p>;
   const sorted = [...offers].sort((a, b) => rank(a) - rank(b) || priceOf(a) - priceOf(b));
   return (
@@ -24,14 +25,14 @@ export function OfferCards({ offers }: { offers: Offer[] }) {
       </div>
       <div className="offers">
         {sorted.map((o, i) => (
-          <OfferCard key={i} offer={o} />
+          <OfferCard key={i} offer={o} productTitle={productTitle} />
         ))}
       </div>
     </section>
   );
 }
 
-function OfferCard({ offer: o }: { offer: Offer }) {
+function OfferCard({ offer: o, productTitle }: { offer: Offer; productTitle: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const isPage = o.label === "verified on page";
@@ -66,6 +67,11 @@ function OfferCard({ offer: o }: { offer: Offer }) {
           </span>
         </span>
       </button>
+      {o.price !== null && (
+        <div className="offer-cart">
+          <AddToCartButton url={o.url} compact expected={{ title: productTitle, variant: o.variant, price: o.price, seller: o.seller }} />
+        </div>
+      )}
       <Collapse open={open} id={id}>
         <div className="offer-body">
           <dl className="kv">
@@ -94,9 +100,11 @@ function OfferCard({ offer: o }: { offer: Offer }) {
             </ul>
           )}
           {o.note && <p>{o.note}</p>}
-          <SafeLink href={o.url}>
-            Open source on {hostOf(o.url)} <External />
-          </SafeLink>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <SafeLink href={o.url}>
+              Open source on {hostOf(o.url)} <External />
+            </SafeLink>
+          </div>
         </div>
       </Collapse>
     </article>

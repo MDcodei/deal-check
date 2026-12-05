@@ -160,6 +160,15 @@ function Item({
         <strong>{HANDOFF[it.status] ?? "Done"}</strong>
       </div>
       <p>{it.summary}</p>
+      {it.cart.length > 0 && (
+        <ul className="diffs">
+          {it.cart.map((c, i) => (
+            <li key={i}>
+              <strong>{c.retailerName}</strong>: {c.message}
+            </li>
+          ))}
+        </ul>
+      )}
       {it.cartUrl && (
         <SafeLink href={it.cartUrl} className="primary view-btn">
           Open cart <External />

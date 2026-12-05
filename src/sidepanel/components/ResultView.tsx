@@ -10,16 +10,18 @@ export function ProductCheckView({
   result,
   pagePrice,
   pageCurrency,
+  productTitle,
 }: {
   result: ProductCheckResult;
   pagePrice: number | null;
   pageCurrency: string | null;
+  productTitle: string;
 }) {
   return (
     <>
       <VerdictCard result={result} pagePrice={pagePrice} pageCurrency={pageCurrency} />
       <WarningsChip items={result.warnings} />
-      <OfferCards offers={result.offers} />
+      <OfferCards offers={result.offers} productTitle={productTitle} />
       <OtherColors offers={result.otherColors} flexible={result.colorFlexible} />
       <CheckedSites entries={result.checked} />
     </>

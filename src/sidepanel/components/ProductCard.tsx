@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { ExtractedProduct } from "../../shared/types";
 import { availabilityOfPage } from "./stock";
 import { LabelPill, Money, Stock } from "./bits";
+import { AddToCartButton } from "./AddToCartButton";
+import { colorFromTitle } from "./stock";
 
 export function ProductCard({ product: p }: { product: ExtractedProduct }) {
   const [imgOk, setImgOk] = useState(true);
@@ -37,6 +39,11 @@ export function ProductCard({ product: p }: { product: ExtractedProduct }) {
           </div>
         </div>
       </div>
+      {p.price !== null && (
+        <div className="product-cart">
+          <AddToCartButton url={p.canonicalUrl ?? p.url} expected={{ title: p.title ?? "", variant: colorFromTitle(p.title), price: p.price, seller: p.seller }} />
+        </div>
+      )}
       {p.notes.length > 0 && (
         <ul className="small muted" style={{ margin: "8px 0 0", paddingLeft: 16 }}>
           {p.notes.map((n, i) => (

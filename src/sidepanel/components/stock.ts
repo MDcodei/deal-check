@@ -11,3 +11,9 @@ export function availabilityOfPage(raw: string | null): Availability {
   if (/instock|in stock|onlineonly|available/.test(a)) return "in stock";
   return "unknown";
 }
+
+/** The color named in a product title, if any ("…Headphones, Black" → "Black"). */
+export function colorFromTitle(title: string | null): string | null {
+  const m = (title ?? "").match(/\b(midnight blue|smoky pink|black|white|silver|gr[ae]y|blue|navy|pink|rose|red|green|gold|beige|sand|purple|platinum|graphite|cream|titanium|starlight)\b/i);
+  return m ? m[0].replace(/\b\w/g, (c) => c.toUpperCase()) : null;
+}

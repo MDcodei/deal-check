@@ -159,7 +159,7 @@ export function App({ hidden }: { hidden: boolean }) {
       )}
 
       {state.result?.kind === "product_check" && (
-        <ProductCheckView result={state.result} pagePrice={checked?.price ?? null} pageCurrency={checked?.currency ?? null} />
+        <ProductCheckView result={state.result} pagePrice={checked?.price ?? null} pageCurrency={checked?.currency ?? null} productTitle={checked?.title ?? ""} />
       )}
 
       {locked && !state.running && (

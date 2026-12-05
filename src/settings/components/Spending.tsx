@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { formatUsd } from "../../shared/pricing";
-import { getSettings, getSpend, updateSettings, type Spend } from "../../shared/storage";
+import { MONTHLY_CAP_PRESETS, getSettings, getSpend, updateSettings, type Spend } from "../../shared/storage";
 
 export function Spending() {
   const [spend, setSpend] = useState<Spend | null>(null);
@@ -45,6 +45,14 @@ export function Spending() {
             Save
           </button>
           {saved && <span className="status-ok small">Saved</span>}
+        </div>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <span className="muted small">Presets:</span>
+          {MONTHLY_CAP_PRESETS.map((p) => (
+            <button key={p} className="secondary" style={{ padding: "2px 10px" }} onClick={() => setCap(String(p))}>
+              {formatUsd(p)}
+            </button>
+          ))}
         </div>
       </div>
     </section>
