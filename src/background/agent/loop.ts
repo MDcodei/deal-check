@@ -73,7 +73,16 @@ export class AgentError extends Error {
 }
 
 function emptyUsage(): RunUsage {
-  return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, webSearches: 0, webFetches: 0, costUsd: 0 };
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    webSearches: 0,
+    pageReadsAttempted: 0,
+    pageReadsFailed: 0,
+    costUsd: 0,
+  };
 }
 
 function hostOf(u: unknown): string {
@@ -136,6 +145,7 @@ function firstUserMessage(input: RunInput): string {
     pageData,
     "```",
     p?.price == null ? "No price could be extracted from the page; don't invent one." : "",
+    p?.brand ? `Also check ${p.brand}'s own online store for a confirmed price if it sells this item directly.` : "",
     "Is this a good deal? Find the same item at other retailers.",
     input.userText ? `My note: ${input.userText}` : "",
   ]
@@ -218,11 +228,10 @@ async function run(
     usage.cacheReadTokens += u.cache_read_input_tokens ?? 0;
     usage.cacheWriteTokens += u.cache_creation_input_tokens ?? 0;
     usage.webSearches += u.server_tool_use?.web_search_requests ?? 0;
-    usage.webFetches += u.server_tool_use?.web_fetch_requests ?? 0;
     usage.costUsd += cost;
     await deps.recordCost(cost);
 
-    collectEvidence(msg.content, evidence);
+    collectEvidence(msg.content, evidence, usage);
     if (msg.container?.id) containerId = msg.container.id;
     messages.push({ role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] });
 
@@ -270,7 +279,7 @@ async function run(
       others.map(async (t): Promise<ToolResult> => {
         if (truncated) return errorResult(t.id, "Your output was cut off (max_tokens). Please retry more concisely.");
         if (lastRound) return errorResult(t.id, `Tool limit reached. Call ${submitName} now with what you have.`);
-        return executeClientTool(t, deps, evidence, trace);
+        return executeClientTool(t, deps, evidence, trace, usage);
       }),
     );
     results.push(...executed);
@@ -299,6 +308,7 @@ async function executeClientTool(
   deps: LoopDeps,
   ev: Evidence,
   trace: (text: string, tool?: string) => void,
+  usage: RunUsage,
 ): Promise<ToolResult> {
   const input = (t.input ?? {}) as Record<string, unknown>;
   const ok = (data: unknown): ToolResult => ({ type: "tool_result", tool_use_id: t.id, content: JSON.stringify(data) });
@@ -308,7 +318,14 @@ async function executeClientTool(
         const url = String(input.url ?? "");
         if (!/^https?:\/\//i.test(url)) return errorResult(t.id, "url must be an absolute http(s) URL");
         trace(`Reading ${hostOf(url)}…`, "fetch_page");
-        const d = await deps.tools.fetchPage(url);
+        usage.pageReadsAttempted++;
+        let d;
+        try {
+          d = await deps.tools.fetchPage(url);
+        } catch (e) {
+          usage.pageReadsFailed++;
+          throw e;
+        }
         const key = urlKey(d.url);
         if (key) ev.fetchedUrls.add(key);
         const reqKey = urlKey(url);
@@ -360,16 +377,24 @@ async function executeClientTool(
     }
   } catch (e) {
     if (e instanceof FetchPageError) {
-      trace(`Couldn't read ${hostOf(input.url)}: ${e.message}`, "fetch_page");
-      const hint = e.kind === "not_permitted" || e.kind === "blocked" ? " Try web_fetch for this URL instead." : "";
-      return errorResult(t.id, `${e.kind}: ${e.message}.${hint}`);
+      const url = String(input.url ?? "");
+      trace(`Couldn't read ${hostOf(url)} directly (${e.kind}); falling back`, "fetch_page");
+      return errorResult(
+        t.id,
+        `fetch_page failed (${e.kind}): ${e.message}. ` +
+          `Fall back now: call web_fetch on this exact URL: ${url} ` +
+          `If that also fails, look for a confirmed price elsewhere (e.g. the manufacturer's own store) ` +
+          `and label any price you only saw in search results as "from search snippet".`,
+      );
     }
     return errorResult(t.id, `Tool failed: ${(e as Error).message}`);
   }
 }
 
-function collectEvidence(content: Block[], ev: Evidence) {
+function collectEvidence(content: Block[], ev: Evidence, usage: RunUsage) {
   for (const b of content) {
+    if (b.type === "server_tool_use" && b.name === "web_fetch") usage.pageReadsAttempted++;
+    if (b.type === "web_fetch_tool_result" && b.content.type !== "web_fetch_result") usage.pageReadsFailed++;
     if (b.type === "web_search_tool_result" && Array.isArray(b.content)) {
       for (const r of b.content) {
         const k = urlKey(r.url);

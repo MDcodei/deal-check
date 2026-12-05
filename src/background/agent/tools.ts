@@ -21,7 +21,7 @@ export interface ToolDeps {
 export class FetchPageError extends Error {
   constructor(
     message: string,
-    readonly kind: "not_permitted" | "blocked" | "http" | "network" | "not_html",
+    readonly kind: "not_permitted" | "blocked" | "refused" | "timeout" | "http" | "network" | "not_html",
   ) {
     super(message);
   }

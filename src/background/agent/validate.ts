@@ -177,6 +177,48 @@ function enforceOffers(raw: Obj[], ev: Evidence, notes: string[]): Offer[] {
   return out;
 }
 
+/**
+ * A verdict needs at least one competitor price confirmed on a retailer's own
+ * page (label "fetched from retailer page" after enforcement). Without one,
+ * "Good deal" / "Better elsewhere" become "Not enough data", and "Wait" is
+ * explicitly hedged; verdictNote says why.
+ */
+export function enforceVerdict(r: ProductCheckResult, ev: Evidence): void {
+  const pageKeys = new Set(
+    [ev.page?.canonicalUrl, ev.page?.url].map((u) => (u ? urlKey(u) : null)).filter(Boolean) as string[],
+  );
+  const competitors = r.offers.filter((o) => o.price !== null && !pageKeys.has(urlKey(o.url) ?? ""));
+  const confirmed = competitors.filter((o) => o.label === "fetched from retailer page");
+  const unconfirmed = competitors.length - confirmed.length;
+
+  if (confirmed.length === 0) {
+    const why =
+      unconfirmed === 1
+        ? "the one competitor price found couldn't be confirmed on the retailer's own page (search snippet only)"
+        : unconfirmed > 1
+          ? `none of the ${unconfirmed} competitor prices found could be confirmed on a retailer's own page (search snippets only)`
+          : "no competitor price could be confirmed on a retailer's own page";
+    if (r.verdict === "Good deal" || r.verdict === "Better elsewhere") {
+      r.verdictNote = `Changed from "${r.verdict}": ${why}, so there isn't enough verified evidence for that call. The reasoning below is the agent's unverified read.`;
+      r.verdict = "Not enough data";
+    } else if (r.verdict === "Wait") {
+      r.verdictNote = `Hedged: ${why}. "Wait" is based on unconfirmed prices.`;
+    } else {
+      r.verdictNote = `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
+    }
+    return;
+  }
+
+  const pagePrice = ev.page?.price ?? null;
+  if (r.verdict === "Better elsewhere" && pagePrice !== null) {
+    const cheaper = confirmed.some((o) => (o.totalCost ?? o.price!) < pagePrice);
+    if (!cheaper) {
+      r.verdictNote =
+        "No confirmed competitor price is lower than this page's price; this verdict rests on other factors in the reasoning.";
+    }
+  }
+}
+
 export function finalizeResult(toolName: string, input: unknown, ev: Evidence): AgentResult {
   validateShape(toolName, input);
   const i = input as Obj;
@@ -185,22 +227,12 @@ export function finalizeResult(toolName: string, input: unknown, ev: Evidence): 
     const r: ProductCheckResult = {
       kind: "product_check",
       verdict: i.verdict as Verdict,
+      verdictNote: null,
       reasoning: String(i.reasoning),
       offers: enforceOffers(i.offers as Obj[], ev, notes),
       warnings: [...(i.warnings as string[]), ...notes],
     };
-    const pagePrice = ev.page?.price ?? null;
-    if (r.verdict === "Better elsewhere") {
-      const confirmedCheaper = r.offers.some(
-        (o) =>
-          o.label !== "from search snippet" &&
-          o.price !== null &&
-          (pagePrice === null || (o.totalCost ?? o.price) < pagePrice),
-      );
-      if (!confirmedCheaper) {
-        r.warnings.push("The cheaper offers behind this verdict could not be confirmed on the retailers' own pages.");
-      }
-    }
+    enforceVerdict(r, ev);
     return r;
   }
   const r: ResearchResult = {

@@ -13,6 +13,7 @@ export function ProductCheckView({ result }: { result: ProductCheckResult }) {
   return (
     <section className="result">
       <div className={VERDICT_CLASS[result.verdict]}>{result.verdict}</div>
+      {result.verdictNote && <p className="verdict-note">{result.verdictNote}</p>}
       <p className="reasoning">{result.reasoning}</p>
       {result.warnings.length > 0 && <Warnings items={result.warnings} />}
       <h3>Offers found</h3>
@@ -96,7 +97,12 @@ export function RunCost({ usage }: { usage: RunUsage }) {
   return (
     <div className="muted small run-cost" title="Estimated from token usage reported by the API">
       Est. cost this run: {formatUsd(usage.costUsd)} · {tokens.toLocaleString()} input / {usage.outputTokens.toLocaleString()} output
-      tokens · {usage.webSearches} searches · {usage.webFetches} page reads
+      tokens · {plural(usage.webSearches, "search", "searches")} · {plural(usage.pageReadsAttempted, "page read")} attempted
+      {usage.pageReadsAttempted > 0 && ` (${usage.pageReadsFailed} failed)`}
     </div>
   );
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
 }

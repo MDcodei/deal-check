@@ -56,8 +56,21 @@ export async function fetchPageInExtension(url: string): Promise<PageDigest> {
       signal: AbortSignal.timeout(20_000),
     });
   } catch (e) {
-    const msg = (e as Error).name === "TimeoutError" ? "timed out after 20s" : (e as Error).message;
-    throw new FetchPageError(msg, "network");
+    const err = e as Error;
+    console.warn("[DealAgent] fetch_page failed", url, err);
+    if (err.name === "TimeoutError") throw new FetchPageError("timed out after 20s", "timeout");
+    if (!navigator.onLine) throw new FetchPageError("the browser is offline", "network");
+    // fetch() reports connection resets as a bare "Failed to fetch". Host
+    // permission was checked above and CORS doesn't apply with it, so this is
+    // the site refusing the request (e.g. Best Buy resets the HTTP/2 stream
+    // with ERR_HTTP2_PROTOCOL_ERROR for non-navigation requests).
+    throw new FetchPageError(
+      "the site reset the connection (usually bot protection; details in the service worker console)",
+      "refused",
+    );
+  }
+  if (/\/blocked(\?|$)|captcha/i.test(new URL(res.url || url).pathname + new URL(res.url || url).search)) {
+    throw new FetchPageError("redirected to the site's bot-check page", "blocked");
   }
   const type = res.headers.get("content-type") ?? "";
   const html = await res.text();

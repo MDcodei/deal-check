@@ -89,6 +89,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .verdict-better { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .verdict-unknown { background: var(--card); color: var(--muted); }
 .reasoning { margin: 8px 0 0; }
+.verdict-note { margin: 6px 0 0; font-size: 12px; color: var(--wait); }
 
 .offers { width: 100%; border-collapse: collapse; }
 .offers th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; border-bottom: 1px solid var(--border); padding: 4px 4px; }

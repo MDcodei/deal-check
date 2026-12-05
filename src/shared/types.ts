@@ -55,6 +55,8 @@ export type Verdict = "Good deal" | "Wait" | "Better elsewhere" | "Not enough da
 export interface ProductCheckResult {
   kind: "product_check";
   verdict: Verdict;
+  /** Set when the evidence check changed or hedged the agent's verdict. */
+  verdictNote: string | null;
   reasoning: string;
   offers: Offer[];
   warnings: string[];
@@ -82,8 +84,11 @@ export interface RunUsage {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** Searches billed by the API. */
   webSearches: number;
-  webFetches: number;
+  /** Page reads attempted via fetch_page or web_fetch, and how many failed. */
+  pageReadsAttempted: number;
+  pageReadsFailed: number;
   costUsd: number;
 }
 
