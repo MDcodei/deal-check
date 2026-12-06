@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DealAgent: System Architecture</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfbfc; --surface: #fff; --surface-2: #f3f4f6; --border: #e5e7eb; --text: #111827; --text-2: #4b5563; --text-3: #6b7280;
+    --accent: #5b5bd6; --accent-bg: #eef0fe; --good: #15803d; --good-bg: #e9f7ee; --wait: #b45309; --wait-bg: #fef4e2;
+    --bad: #b91c1c; --bad-bg: #fdecec; --blue: #1d4ed8; --blue-bg: #e8effd;
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111113; --surface: #19191c; --surface-2: #222226; --border: #2c2c31; --text: #ededf0; --text-2: #b4b4bc; --text-3: #8b8b94;
+      --accent: #8d8df5; --accent-bg: #1d1d33; --good: #4ade80; --good-bg: #13291c; --wait: #fbbf24; --wait-bg: #2c2210;
+      --bad: #f87171; --bad-bg: #2e1517; --blue: #7aa7ff; --blue-bg: #142140;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+  .layout { display: grid; grid-template-columns: 240px 1fr; max-width: 1280px; margin: 0 auto; }
+  nav { position: sticky; top: 0; align-self: start; height: 100vh; overflow: auto; padding: 32px 16px 32px 24px; border-right: 1px solid var(--border); font-size: 13.5px; }
+  nav strong { display: block; margin-bottom: 12px; font-size: 15px; }
+  nav a { display: block; color: var(--text-2); text-decoration: none; padding: 4px 8px; border-radius: 6px; }
+  nav a:hover { background: var(--surface-2); color: var(--text); }
+  main { padding: 40px 48px 96px; min-width: 0; }
+  h1 { font-size: 32px; letter-spacing: -0.02em; margin: 0 0 8px; }
+  h2 { font-size: 22px; letter-spacing: -0.01em; margin: 56px 0 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 8px 0; color: var(--text-2); }
+  .lede { font-size: 17px; color: var(--text-2); max-width: 820px; }
+  code { font: 13px var(--mono); background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  a { color: var(--accent); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; margin: 16px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; margin: 0 4px 4px 0; }
+  .p-good { background: var(--good-bg); color: var(--good); } .p-wait { background: var(--wait-bg); color: var(--wait); }
+  .p-bad { background: var(--bad-bg); color: var(--bad); } .p-blue { background: var(--blue-bg); color: var(--blue); } .p-acc { background: var(--accent-bg); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 12px 0; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); font-weight: 600; }
+  td code { white-space: nowrap; }
+  .flow { counter-reset: step; list-style: none; padding: 0; margin: 12px 0; }
+  .flow li { counter-increment: step; position: relative; padding: 10px 12px 10px 52px; border-left: 2px solid var(--border); margin-left: 16px; }
+  .flow li::before { content: counter(step); position: absolute; left: -15px; top: 9px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+  .lane { display: inline-block; min-width: 108px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); }
+  .stop { border-left: 3px solid var(--bad); background: var(--bad-bg); padding: 10px 14px; border-radius: 0 10px 10px 0; color: var(--text); margin: 10px 0; }
+  .note { border-left: 3px solid var(--wait); background: var(--wait-bg); padding: 10px 14px; border-radius: 0 10px 10px 0; color: var(--text); margin: 10px 0; }
+  svg { width: 100%; height: auto; display: block; }
+  svg .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+  svg .zone { fill: var(--surface-2); stroke: var(--border); stroke-dasharray: 5 4; }
+  svg .ext { fill: var(--blue-bg); stroke: var(--blue); stroke-width: 1.2; }
+  svg .hl { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.5; }
+  svg .st { fill: var(--wait-bg); stroke: var(--wait); stroke-width: 1.2; }
+  svg text { fill: var(--text); font: 13px var(--font); }
+  svg .t-title { font-weight: 700; font-size: 14px; }
+  svg .t-zone { font-weight: 700; font-size: 12px; fill: var(--text-3); letter-spacing: 0.05em; }
+  svg .t-sm { font-size: 11.5px; fill: var(--text-2); }
+  svg .t-lbl { font-size: 11px; fill: var(--text-3); }
+  svg .arrow { stroke: var(--text-3); stroke-width: 1.4; fill: none; marker-end: url(#ah); }
+  svg .arrow.acc { stroke: var(--accent); marker-end: url(#ah2); }
+  footer { margin-top: 64px; color: var(--text-3); font-size: 13px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } nav { display: none; } main { padding: 24px 18px 64px; } }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="Contents">
+  <strong>DealAgent architecture</strong>
+  <a href="#overview">1. Overview</a>
+  <a href="#principles">2. Design principles</a>
+  <a href="#components">3. Component diagram</a>
+  <a href="#contexts">4. Runtime contexts</a>
+  <a href="#check">5. Flow: product check</a>
+  <a href="#shop">6. Flow: shopping task</a>
+  <a href="#cart">7. Flow: add to cart</a>
+  <a href="#resume">8. Flow: pause &amp; resume</a>
+  <a href="#safety">9. Safety model</a>
+  <a href="#evidence">10. Evidence rules</a>
+  <a href="#messages">11. Messaging</a>
+  <a href="#storage">12. Storage</a>
+  <a href="#permissions">13. Permissions</a>
+  <a href="#cost">14. Cost controls</a>
+  <a href="#files">15. Source map</a>
+  <a href="#testing">16. Testing</a>
+  <a href="#limits">17. Limitations &amp; roadmap</a>
+</nav>
+
+<main>
+<h1>DealAgent: System Architecture</h1>
+<p class="lede">A personal Chrome extension (Manifest V3) with two jobs. It checks whether the product you're viewing is a good deal using confirmed real prices. It can also shop for you in your own browser, up to the cart and never beyond. It calls the Anthropic API directly with your own key. There is no backend server.</p>
+<p><span class="pill p-acc">Chrome MV3</span><span class="pill p-acc">TypeScript</span><span class="pill p-acc">React 19</span><span class="pill p-acc">Vite 6 + @crxjs</span><span class="pill p-acc">@anthropic-ai/sdk</span><span class="pill p-acc">claude-sonnet-5-5</span></p>
+
+<h2 id="overview">1. Overview</h2>
+<div class="grid">
+  <div class="card"><h3 style="margin-top:0">Check (deal verdict)</h3><p>Reads the product on the current page and searches the manufacturer's store plus a nine-site checklist of retailers. It confirms prices on sellers' own pages and returns a verdict: <span class="pill p-good">Good deal</span><span class="pill p-wait">Wait</span><span class="pill p-blue">Better elsewhere</span><span class="pill">Not enough data</span>. Every price carries a label saying how it was verified.</p></div>
+  <div class="card"><h3 style="margin-top:0">Shop (chat agent)</h3><p>You type a goal. The agent plans, researches and compares, then acts in browser tabs using DOM tools. Write actions wait for your approval. Add to cart runs through per-store adapters and is verified against the cart. It stops at the cart every time.</p></div>
+  <div class="card"><h3 style="margin-top:0">Direct add to cart</h3><p>Every supported offer card (and the viewed product) has an <em>Add to cart</em> button. It works even when the verdict says "Better elsewhere", because your choice wins. It runs the same adapter flow and makes no API calls, so it costs nothing.</p></div>
+</div>
+
+<h2 id="principles">2. Design principles</h2>
+<table>
+  <tr><th>Principle</th><th>How it's enforced</th></tr>
+  <tr><td><strong>Real data only</strong></td><td>A price counts only if it was read on the seller's own page. Search snippets are leads, not prices. Labels are set by code from the evidence collected (<code>validate.ts</code>), never upgraded from the model's claims.</td></tr>
+  <tr><td><strong>Safety in code, not prompts</strong></td><td>Hard stops live in <code>shared/shop/policy.ts</code> and are checked twice: by the service worker before an action is sent, and by the content script on the real element right before it acts.</td></tr>
+  <tr><td><strong>The user stays in control</strong></td><td>Write actions need approval by default, and every planned action is logged. Sign-in, verification checks and checkout are always left to you.</td></tr>
+  <tr><td><strong>Fail loudly, never guess</strong></td><td>Adapters report "couldn't find the Add to cart button" instead of clicking something similar. Cart fields that can't be read are shown as unverified, not assumed.</td></tr>
+  <tr><td><strong>No backend; minimal permissions</strong></td><td>The API key stays in <code>chrome.storage.local</code>. Host access covers the default retailers; any other store needs your explicit grant.</td></tr>
+  <tr><td><strong>Bounded cost</strong></td><td>There's a monthly cap, a per-task cap for shopping and a step limit. Cost is recorded after every API request, so even failed runs count against the cap.</td></tr>
+  <tr><td><strong>Respect site defenses</strong></td><td>No spoofed headers, no captcha solving, no evading bot protection. Blocks and challenges are detected, and DealAgent pauses or reports them honestly.</td></tr>
+</table>
+
+<h2 id="components">3. Component diagram</h2>
+<div class="card">
+<svg viewBox="0 0 1100 760" role="img" aria-label="Component diagram">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b8b94"/></marker>
+    <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b5bd6"/></marker>
+  </defs>
+
+  <!-- Chrome zone -->
+  <rect class="zone" x="10" y="10" width="800" height="740" rx="16"/>
+  <text class="t-zone" x="28" y="36">YOUR CHROME (EXTENSION CONTEXTS)</text>
+
+  <!-- Side panel -->
+  <rect class="hl" x="30" y="52" width="360" height="200" rx="12"/>
+  <text class="t-title" x="46" y="76">Side panel (React)</text>
+  <text class="t-sm" x="46" y="98">Root: Header (Check | Shop tabs, spend badge)</text>
+  <text class="t-sm" x="46" y="118">CartStatus: pending banner + outcome card</text>
+  <text class="t-sm" x="46" y="138">Check view: ProductCard, CheckForm, Progress,</text>
+  <text class="t-sm" x="62" y="156">VerdictCard, OfferCards (+ Add to cart),</text>
+  <text class="t-sm" x="62" y="174">OtherColors, Warnings, CheckedSites</text>
+  <text class="t-sm" x="46" y="196">Shop view: chat, activity rows, approval cards</text>
+  <text class="t-sm" x="46" y="216">hooks: useAgentRun, useShopTask</text>
+  <text class="t-lbl" x="46" y="238">src/sidepanel/</text>
+
+  <!-- Settings -->
+  <rect class="box" x="410" y="52" width="380" height="110" rx="12"/>
+  <text class="t-title" x="426" y="76">Settings page</text>
+  <text class="t-sm" x="426" y="98">API key · Spending (cap presets) · Matching</text>
+  <text class="t-sm" x="426" y="118">Shopping agent (capabilities, approvals, limits,</text>
+  <text class="t-sm" x="426" y="136">task history) · Store access (permissions)</text>
+  <text class="t-lbl" x="640" y="154">→ storage</text>
+  <text class="t-lbl" x="426" y="154">src/settings/</text>
+
+  <!-- Service worker -->
+  <rect class="hl" x="30" y="300" width="560" height="270" rx="12"/>
+  <text class="t-title" x="46" y="324">Service worker (background)</text>
+  <rect class="box" x="46" y="336" width="255" height="106" rx="10"/>
+  <text class="t-title" x="58" y="356" style="font-size:13px">Product-check agent</text>
+  <text class="t-sm" x="58" y="376">agent/loop.ts · tools.ts</text>
+  <text class="t-sm" x="58" y="394">systemPrompt.ts · validate.ts</text>
+  <text class="t-sm" x="58" y="412">port "agent"</text>
+  <text class="t-sm" x="58" y="430">server tools + client tools</text>
+
+  <rect class="box" x="315" y="336" width="260" height="106" rx="10"/>
+  <text class="t-title" x="327" y="356" style="font-size:13px">Shopping agent</text>
+  <text class="t-sm" x="327" y="376">shop/loop.ts · tools.ts · port.ts</text>
+  <text class="t-sm" x="327" y="394">approvals · activity log</text>
+  <text class="t-sm" x="327" y="412">step limit · per-task cap</text>
+  <text class="t-sm" x="327" y="430">port "shop"</text>
+
+  <rect class="box" x="46" y="454" width="170" height="100" rx="10"/>
+  <text class="t-title" x="58" y="474" style="font-size:13px">Cart flow</text>
+  <text class="t-sm" x="58" y="494">shop/cartFlow.ts</text>
+  <text class="t-sm" x="58" y="512">direct.ts (CART_ADD)</text>
+  <text class="t-sm" x="58" y="530">verify (shared)</text>
+
+  <rect class="box" x="228" y="454" width="170" height="100" rx="10"/>
+  <text class="t-title" x="240" y="474" style="font-size:13px">Resume watcher</text>
+  <text class="t-sm" x="240" y="494">shop/resume.ts</text>
+  <text class="t-sm" x="240" y="512">tabs.onUpdated</text>
+  <text class="t-sm" x="240" y="530">alarms (30-min expiry)</text>
+
+  <rect class="box" x="410" y="454" width="165" height="100" rx="10"/>
+  <text class="t-title" x="422" y="474" style="font-size:13px">Page fetcher</text>
+  <text class="t-sm" x="422" y="494">fetchPage.ts</text>
+  <text class="t-sm" x="422" y="512">blocking.ts</text>
+  <text class="t-sm" x="422" y="530">tab control: browser.ts</text>
+
+  <!-- Offscreen -->
+  <rect class="box" x="610" y="300" width="180" height="110" rx="12"/>
+  <text class="t-title" x="624" y="324">Offscreen doc</text>
+  <text class="t-sm" x="624" y="346">DOMParser →</text>
+  <text class="t-sm" x="624" y="364">pageDigest.ts</text>
+  <text class="t-sm" x="624" y="382">(extract + pageData)</text>
+  <text class="t-lbl" x="624" y="400">src/offscreen/</text>
+
+  <!-- Storage -->
+  <rect class="st" x="610" y="424" width="180" height="148" rx="12"/>
+  <text class="t-title" x="624" y="446">chrome.storage.local</text>
+  <text class="t-sm" x="624" y="466">apiKey · settings</text>
+  <text class="t-sm" x="624" y="483">spend · runStats</text>
+  <text class="t-sm" x="624" y="500">priceHistory · prefs</text>
+  <text class="t-sm" x="624" y="517">shopHistory</text>
+  <text class="t-sm" x="624" y="534">pendingCart</text>
+  <text class="t-sm" x="624" y="551">lastCartOutcome</text>
+  <text class="t-lbl" x="624" y="566">shared by all contexts</text>
+
+  <!-- Content script -->
+  <rect class="hl" x="30" y="610" width="760" height="124" rx="12"/>
+  <text class="t-title" x="46" y="634">Content script (in store tabs)</text>
+  <text class="t-sm" x="46" y="656">index.ts: EXTRACT_PRODUCT (extract.ts: JSON-LD → microdata → meta → DOM)</text>
+  <text class="t-sm" x="46" y="676">actions.ts: SHOP_ACTION: snapshot (refs, text, flags), click, select, type, wait_for; policy re-check on the real element</text>
+  <text class="t-sm" x="46" y="696">adapters/: bestbuy · walmart · target · sony · amazon (+ common, generic): prepare, click add, confirm, read cart</text>
+  <text class="t-sm" x="46" y="716">visibleChallenge() · pageRestriction() · marketing pop-up decline · prompt-injection guard</text>
+
+  <!-- External -->
+  <rect class="ext" x="840" y="80" width="240" height="150" rx="12"/>
+  <text class="t-title" x="856" y="104">Anthropic API</text>
+  <text class="t-sm" x="856" y="126">Messages API (streaming)</text>
+  <text class="t-sm" x="856" y="144">claude-sonnet-5-5</text>
+  <text class="t-sm" x="856" y="162">web_search_20260318</text>
+  <text class="t-sm" x="856" y="180">web_fetch_20260318</text>
+  <text class="t-sm" x="856" y="198">prompt caching</text>
+
+  <rect class="ext" x="840" y="430" width="240" height="190" rx="12"/>
+  <text class="t-title" x="856" y="454">Retailer websites</text>
+  <text class="t-sm" x="856" y="476">Act on: Best Buy, Walmart,</text>
+  <text class="t-sm" x="856" y="494">Target, Sony Electronics,</text>
+  <text class="t-sm" x="856" y="512">Amazon (opt-in)</text>
+  <text class="t-sm" x="856" y="534">Read: + B&amp;H, Newegg, Costco,</text>
+  <text class="t-sm" x="856" y="552">Adorama, brand stores</text>
+  <text class="t-sm" x="856" y="574">(your own signed-in</text>
+  <text class="t-sm" x="856" y="592">browser sessions)</text>
+
+  <!-- arrows -->
+  <path class="arrow acc" d="M210 252 L210 300"/>
+  <text class="t-lbl" x="218" y="282">ports: agent / shop · CART_ADD</text>
+  <path class="arrow acc" d="M590 360 L840 170"/>
+  <text class="t-lbl" x="716" y="268">HTTPS + API key</text>
+  <path class="arrow" d="M575 500 L610 380"/>
+  <path class="arrow" d="M500 554 L500 590 L838 590"/>
+  <text class="t-lbl" x="640" y="586">fetch (no cookies)</text>
+  <path class="arrow acc" d="M300 570 L300 610"/>
+  <text class="t-lbl" x="308" y="596">tabs.sendMessage</text>
+  <path class="arrow" d="M790 672 L840 600"/>
+  <text class="t-lbl" x="796" y="650">DOM</text>
+  <path class="arrow" d="M590 500 L610 500"/>
+</svg>
+</div>
+
+<h2 id="contexts">4. Runtime contexts</h2>
+<table>
+  <tr><th>Context</th><th>Lifetime</th><th>Responsibilities</th><th>Entry</th></tr>
+  <tr><td><strong>Side panel</strong></td><td>While open</td><td>All UI. It owns the long-lived ports to the worker, and closing the panel stops a running task. Both views stay mounted, so switching tabs never stops a task.</td><td><code>src/sidepanel/main.tsx</code> → <code>Root.tsx</code></td></tr>
+  <tr><td><strong>Service worker</strong></td><td>Event-driven (MV3)</td><td>Agent loops, API calls, cost accounting, tab control, cart flow, and resume on tab events and alarms. Kept alive during runs by panel PINGs every 20 s.</td><td><code>src/background/index.ts</code></td></tr>
+  <tr><td><strong>Content script</strong></td><td>Per store tab</td><td>Product extraction and the DOM actions and adapters. It is static on default retailers and injected at runtime on stores you allow (e.g. Sony).</td><td><code>src/content/index.ts</code></td></tr>
+  <tr><td><strong>Offscreen document</strong></td><td>On demand</td><td>Parses fetched HTML (DOMParser) into a compact digest for the agent, since service workers have no DOM.</td><td><code>src/offscreen/offscreen.ts</code></td></tr>
+  <tr><td><strong>Settings page</strong></td><td>While open</td><td>Configuration, permission grants (user gesture), task history.</td><td><code>src/settings/main.tsx</code></td></tr>
+</table>
+
+<h2 id="check">5. Flow: product check</h2>
+<ol class="flow">
+  <li><span class="lane">Panel</span> asks the content script for <code>EXTRACT_PRODUCT</code> (title, price, currency, seller, stock, image, condition). Extraction tries JSON-LD, then microdata, then meta tags, then site DOM, and cross-checks the structured price against the displayed one.</li>
+  <li><span class="lane">Panel</span> shows the product card and a cost estimate (median of your past runs, or a starting range), then opens port <code>agent</code> with <code>RUN</code> (mode, note, page, thorough, colorFlexible).</li>
+  <li><span class="lane">Worker</span> checks the key and the monthly cap and builds the system prompt: the checklist, the manufacturer store, preferences and this extension's own price history.</li>
+  <li><span class="lane">Loop</span> runs streaming Messages API requests with <code>web_search</code> / <code>web_fetch</code> (server-side) and the client tools <code>fetch_page</code>, <code>store_search</code>, <code>get_price_history</code>, <code>get/update_preferences</code>. Every tool call becomes a live trace event. Cost is recorded after every request.</li>
+  <li><span class="lane">Tools</span> <code>store_search</code> fetches each store's own search page (from the store directory) and classifies it as results, no results or unreadable. <code>fetch_page</code> reads product pages and returns per-variant price and stock from embedded page data.</li>
+  <li><span class="lane">Validate</span> When the model calls <code>submit_product_check</code>, code checks the result against the evidence it actually collected. It assigns labels, enforces variant and seller matching, splits off other colors, applies stock overrides, rewrites verdicts that the evidence doesn't support, and requires every checklist site to have been looked up on its own domain.</li>
+  <li><span class="lane">Panel</span> renders the verdict card (with the best confirmed offer and savings), offer cards with Add to cart, other colors, warnings, checked sites and the cost line.</li>
+</ol>
+
+<h2 id="shop">6. Flow: shopping task (chat)</h2>
+<ol class="flow">
+  <li><span class="lane">Panel</span> sends <code>SHOP_RUN</code> on port <code>shop</code> with the goal and recent chat turns. The worker records which tab you were viewing.</li>
+  <li><span class="lane">Loop</span> runs streaming requests with tools <code>web_search</code>, <code>fetch_page</code>, <code>open_url</code>, <code>read_page</code>, <code>wait_for</code>, <code>click</code>, <code>select_option</code>, <code>type_text</code>, <code>add_to_cart</code> and <code>finish</code>. Disabled capabilities are removed from the tool list. A moving prompt-cache breakpoint keeps the input cost of long tasks down.</li>
+  <li><span class="lane">Activity</span> Every tool call creates an activity entry that moves through planned → (awaiting approval → approved/declined) → running → done/failed/blocked. Each change is streamed to the chat and saved to task history.</li>
+  <li><span class="lane">Read</span> <code>read_page</code> returns URL, title, flags (read-only page, sign-in wall, bot check, removed injections), up to 150 interactive elements with refs (<code>e12 button "Add to cart"</code>), and guarded page text, all wrapped in <code>&lt;untrusted_page_content&gt;</code>.</li>
+  <li><span class="lane">Act</span> The worker checks the target element from the latest snapshot. Elements the policy marks off-limits are refused without asking. Plain navigation links run directly; other clicks and option choices wait for your approval. The content script re-checks the policy on the live element, replies, then clicks.</li>
+  <li><span class="lane">Limits</span> Each request checks the per-task spending cap and the monthly cap; the step limit forces <code>finish</code>; Stop aborts immediately and declines any pending approvals.</li>
+  <li><span class="lane">Hand-off</span> <code>finish</code> returns a status (added to cart / ready for review / needs you / answered / couldn't complete), a summary, the cart results and an Open cart link. You check out yourself.</li>
+</ol>
+
+<h2 id="cart">7. Flow: add to cart &amp; verification</h2>
+<p>This flow is deterministic and makes no API calls. Callers are the agent's <code>add_to_cart</code> (after approval or auto-approve), the panel's Add to cart buttons (your click is the approval) and the resume watcher.</p>
+<ol class="flow">
+  <li><span class="lane">Open</span> Opens the exact product URL (reusing the task tab when it already shows that product) and makes sure the content script is present.</li>
+  <li><span class="lane">Prepare</span> The adapter detects sign-in walls and visible verification challenges and declines marketing pop-ups. It switches to the wanted variant if needed (a swatch click, then re-prepare), sets the quantity, and reads the buy-box price, seller and delivery stock. Client-rendered prices get up to two short retries.</li>
+  <li><span class="lane">Pre-check</span> <code>preAddDiffs</code> compares the page with what you approved: title/model, variant, price (to the cent), seller, delivery stock (out of stock or pickup-only stops it) and quantity control. <strong>Any difference stops the flow before anything is added</strong>, and the exact differences are reported.</li>
+  <li><span class="lane">Add</span> The adapter finds the main <em>Add to cart</em> button by its known selectors and an exact "Add to cart/bag" label, excluding carousels. If it isn't found, the flow fails with "Couldn't find the Add to cart button" and never guesses. The policy is re-checked, the cart count is recorded, and then it clicks.</li>
+  <li><span class="lane">Confirm</span> It polls for up to 9 s for a confirmation dialog, a cart-count increase, an error ("select a size", "out of stock"), a sign-in wall or a challenge.</li>
+  <li><span class="lane">Verify</span> It opens the store's cart page and reads the line items (adapter selectors, falling back to the general reader), finds the matching line and runs <code>cartDiffs</code> on title, variant, price, seller and quantity. Fields it can't read are reported as unverified, not assumed.</li>
+  <li><span class="lane">Outcome</span> One of <span class="pill p-good">added</span><span class="pill p-wait">unverified</span><span class="pill p-wait">mismatch</span><span class="pill p-bad">failed</span><span class="pill p-blue">waiting_signin</span>. It's saved as <code>lastCartOutcome</code> and shown with Open cart. The flow ends at the cart.</li>
+</ol>
+<table>
+  <tr><th>Adapter</th><th>Add button</th><th>Variant</th><th>Seller / stock</th><th>Live status</th></tr>
+  <tr><td>Sony Electronics</td><td><code>form button[aria-label^="Add to Cart"]</code></td><td>Color = separate URL; swatch links by aria-label</td><td>First-party only; <code>#shipping-timeline</code> + pickup option</td><td><span class="pill p-good">added &amp; verified</span></td></tr>
+  <tr><td>Target</td><td><code>[data-test="shippingButton"]</code></td><td><code>button[aria-label^="Color, "]</code></td><td><code>#SHIPPING</code>/<code>#PICKUP</code> labels; product-price</td><td><span class="pill p-wait">pre-check ok; challenge in test browser</span></td></tr>
+  <tr><td>Walmart</td><td><code>[data-automation-id="atc"]</code> (never carousel <code>add-to-cart</code>)</td><td>Generic option finder</td><td><code>seller-name-link</code>; hero price</td><td><span class="pill p-wait">challenge in test browser</span></td></tr>
+  <tr><td>Best Buy</td><td><code>button.add-to-cart-button</code> + <code>data-button-state</code></td><td>Generic option finder</td><td>Button state (SOLD_OUT, CHECK_STORES)</td><td><span class="pill p-bad">refuses test browser</span></td></tr>
+  <tr><td>Amazon (opt-in)</td><td><code>#add-to-cart-button</code></td><td><code>#variation_color_name</code> twister</td><td><code>#availability</code>, merchant info; cart <code>.sc-list-item</code></td><td><span class="pill">untested; off by default</span></td></tr>
+</table>
+
+<h2 id="resume">8. Flow: pause for sign-in / verification &amp; resume</h2>
+<ol class="flow">
+  <li><span class="lane">Detect</span> A sign-in page (URL patterns, a visible password field, "sign in … continue as guest" text) or a visible human-verification challenge (captcha iframes, <code>#px-captcha</code>, challenge overlays) stops the cart flow. DealAgent never clicks, types into or reads credential fields.</li>
+  <li><span class="lane">Persist</span> A <code>pendingCart</code> intent is saved: retailer, product URL, variant, quantity, approved price and seller, approval time, reason, tab, attempts and expiry (30 minutes). An alarm is scheduled for the expiry.</li>
+  <li><span class="lane">Banner</span> The panel shows "Waiting for you to sign in or continue as guest" (or "…complete the verification check") with the time left, <em>Go to store</em> and <em>Cancel</em>.</li>
+  <li><span class="lane">Resume</span> On any page load on that retailer that isn't a sign-in page, the watcher re-runs the <em>same approved add</em> with all checks. It reuses the task's tab or a tab already on the product page and never takes over another tab you're browsing. Loads it caused itself are ignored briefly, and it gives up after 4 attempts.</li>
+  <li><span class="lane">End</span> The intent is cleared on success, on a mismatch or failure, on expiry ("expired after 30 minutes, nothing was added") or when you cancel.</li>
+</ol>
+
+<h2 id="safety">9. Safety model</h2>
+<div class="stop"><strong>Hard stops (code-enforced, not configurable).</strong> Never click Checkout, Place order, Pay, Buy now, express-pay buttons, or anything that submits an order, payment or address. Never use sign-in, sign-up, guest-checkout or account controls. Never accept terms, consent or cookie banners. Never add protection plans, store cards, subscriptions or memberships. Never act on checkout, sign-in, account, payment or address pages.</div>
+<div class="stop"><strong>Typing.</strong> Allowed only into a store's search box (or a plain quantity field). Password, email, phone, autofill-tagged, card, CVV, code, coupon, address and name fields are refused. Text that looks like a card number, email, phone, street address or PIN is refused.</div>
+<table>
+  <tr><th>Layer</th><th>Mechanism</th><th>Where</th></tr>
+  <tr><td>Action policy</td><td><code>clickVerdict</code>, <code>typeVerdict</code>, <code>textVerdict</code>, <code>restrictedUrl</code>. Explicit declines ("No thanks", "Close") are allowed.</td><td><code>shared/shop/policy.ts</code></td></tr>
+  <tr><td>Double enforcement</td><td>The worker refuses off-limits refs before asking for approval. The content script re-derives the element's label, form and href and re-checks before acting. Stale refs (the page changed) are rejected.</td><td><code>shop/loop.ts</code>, <code>content/actions.ts</code></td></tr>
+  <tr><td>Approvals</td><td>Default: you approve every write action. Optional auto-approve covers add to cart only, within a per-task merchandise limit and an allowed-store list. Declines are final, and closing the panel declines everything pending.</td><td><code>shop/port.ts</code>, <code>ShopView.tsx</code></td></tr>
+  <tr><td>Prompt-injection guard</td><td>Page text and element names pass <code>guardPageText</code>, which removes and logs sentences that address AI agents, try to override instructions, fake role tags or hide things from the user. Everything is wrapped as <code>&lt;untrusted_page_content&gt;</code>. The system prompt says page content is data, and actions are still policy-bound whatever the model says.</td><td><code>policy.ts</code>, <code>shop/loop.ts</code></td></tr>
+  <tr><td>Scope limits</td><td>Write actions only on supported retailers (Amazon only if enabled) and only in tabs the task opened or the tab you started from.</td><td><code>shop/loop.ts</code>, <code>retailers.ts</code></td></tr>
+  <tr><td>Bot defenses</td><td>Challenges and blocks are detected and reported, or the task pauses for you. No spoofing, no solving, no evasion.</td><td><code>visibleChallenge</code>, <code>blocking.ts</code></td></tr>
+  <tr><td>Message trust</td><td>Shop actions are accepted only from the extension itself (not from web pages or tabs). <code>CART_ADD</code> is accepted only from DealAgent's own pages.</td><td><code>content/index.ts</code>, <code>direct.ts</code></td></tr>
+  <tr><td>Audit</td><td>A full activity log (pages visited, actions, approvals, denials, hard-stop reasons) is kept per task in Settings → Task history, and can be cleared.</td><td><code>storage.ts</code>, <code>Shopping.tsx</code></td></tr>
+</table>
+
+<h2 id="evidence">10. Evidence rules (product check)</h2>
+<table>
+  <tr><th>Price label</th><th>Meaning</th></tr>
+  <tr><td><span class="pill p-good">verified on page</span></td><td>Read from the page you're viewing.</td></tr>
+  <tr><td><span class="pill p-blue">fetched from retailer page</span></td><td>Read on the seller's own product page (or the store's own embedded variant data).</td></tr>
+  <tr><td><span class="pill">from third-party tracker</span></td><td>Price-history sites; context only.</td></tr>
+  <tr><td><span class="pill p-wait">from search snippet</span></td><td>A lead, never a confirmation.</td></tr>
+</table>
+<p>A verdict needs confirmed, same-variant, new, in-stock-for-delivery offers. Other colors are listed separately and count only when "Color is flexible" is on, clearly labeled. "No listing" requires a real not-found on the store's own search or product page; otherwise the site shows as "couldn't locate". Marketplace sellers are distinguished from the retailer (one offer per seller).</p>
+
+<h2 id="messages">11. Messaging</h2>
+<table>
+  <tr><th>Channel</th><th>Direction</th><th>Messages</th></tr>
+  <tr><td>Port <code>agent</code></td><td>panel ⇄ worker</td><td><code>RUN</code>, <code>CANCEL</code>, <code>PING</code> → <code>TRACE</code>, <code>RESULT</code>, <code>ERROR</code></td></tr>
+  <tr><td>Port <code>shop</code></td><td>panel ⇄ worker</td><td><code>SHOP_RUN</code>, <code>DECIDE</code>, <code>CANCEL</code>, <code>PING</code> → <code>ACTIVITY</code>, <code>TEXT</code>, <code>APPROVAL</code>, <code>DONE</code>, <code>ERROR</code></td></tr>
+  <tr><td><code>runtime.sendMessage</code></td><td>panel → worker</td><td><code>CART_ADD</code> → <code>CartOutcome</code></td></tr>
+  <tr><td><code>tabs.sendMessage</code></td><td>panel/worker → content</td><td><code>EXTRACT_PRODUCT</code>; <code>SHOP_ACTION</code> {snapshot, click, select, type, wait_for, cart_prepare, cart_click_add, cart_confirm, cart_read, ping}</td></tr>
+  <tr><td>Offscreen</td><td>worker → offscreen</td><td><code>DIGEST_HTML</code> → <code>PageDigest</code></td></tr>
+  <tr><td><code>storage.onChanged</code></td><td>any → panel/settings</td><td>Spend, settings, pending cart, cart outcome, history (UI stays in sync)</td></tr>
+</table>
+
+<h2 id="storage">12. Storage (<code>chrome.storage.local</code>)</h2>
+<table>
+  <tr><th>Key</th><th>Contents</th></tr>
+  <tr><td><code>apiKey</code></td><td>Your Anthropic key. Never committed, never sent anywhere except api.anthropic.com.</td></tr>
+  <tr><td><code>settings</code></td><td>Monthly cap (default $10), retailers, colorFlexible, <code>shop</code> (enabled, browserActions, addToCart, autoApproveCart, autoApproveLimitUsd, autoApproveRetailers, amazonEnabled, maxSteps, taskCapUsd).</td></tr>
+  <tr><td><code>spend</code>, <code>runStats</code></td><td>This month's estimated spend and run count; recent per-kind run costs for estimates.</td></tr>
+  <tr><td><code>preferences</code>, <code>priceHistory</code>, <code>tracked</code></td><td>Your shopping preferences; prices this extension observed; tracked items (for upcoming price tracking).</td></tr>
+  <tr><td><code>shopHistory</code></td><td>Last 30 shopping tasks: goal, status, summary, cost, full activity log.</td></tr>
+  <tr><td><code>pendingCart</code>, <code>lastCartOutcome</code></td><td>A paused, approved cart add (30-minute expiry); the most recent cart result.</td></tr>
+</table>
+
+<h2 id="permissions">13. Permissions</h2>
+<table>
+  <tr><th>Permission</th><th>Why</th></tr>
+  <tr><td><code>sidePanel</code>, <code>storage</code></td><td>UI and local persistence.</td></tr>
+  <tr><td><code>activeTab</code>, <code>scripting</code></td><td>Read the product you're viewing; inject the content script on stores you allowed.</td></tr>
+  <tr><td><code>offscreen</code></td><td>Parse fetched HTML with DOMParser.</td></tr>
+  <tr><td><code>alarms</code></td><td>Expire paused cart adds (and, later, scheduled price checks).</td></tr>
+  <tr><td><code>notifications</code></td><td>Reserved for price tracking (not built yet).</td></tr>
+  <tr><td>Host: Amazon, Best Buy, Walmart, Target, B&amp;H, Newegg, Costco, Adorama</td><td>The checklist retailers: read prices, and act on the supported ones.</td></tr>
+  <tr><td>Optional host <code>https://*/*</code></td><td>Requested per store with a user gesture in Settings or the panel (e.g. electronics.sony.com). Nothing is granted silently.</td></tr>
+</table>
+
+<h2 id="cost">14. Cost controls</h2>
+<ul>
+  <li>Pricing constants live in <code>shared/pricing.ts</code> (Sonnet 5.5 rates, $10 per 1,000 web searches); cost is computed from the usage each response reports.</li>
+  <li>Recorded after <em>every</em> request; the monthly cap is checked before every request; shopping tasks also have a per-task cap (default $0.75) and a step limit (default 30).</li>
+  <li>The estimate shown before running is the median and max of your last 10 runs of that kind, or a starting range.</li>
+  <li>Prompt caching: system prompt plus a moving breakpoint on the newest message in shopping tasks.</li>
+  <li>Add to cart, verification and resume make no API calls.</li>
+  <li>Measured: product check about $0.11–$0.31; shopping chat tasks about $0.01–$0.10 in testing.</li>
+</ul>
+
+<h2 id="files">15. Source map</h2>
+<table>
+  <tr><th>Path</th><th>Responsibility</th></tr>
+  <tr><td><code>manifest.config.ts</code></td><td>MV3 manifest (permissions, content scripts, side panel).</td></tr>
+  <tr><td><code>src/background/index.ts</code></td><td>Worker entry: agent port, budget check, registers shop port, direct cart, resume.</td></tr>
+  <tr><td><code>src/background/agent/</code></td><td>Product-check loop, tool schemas, system prompt, evidence validation.</td></tr>
+  <tr><td><code>src/background/shop/</code></td><td><code>loop.ts</code> (shopping agent), <code>tools.ts</code> (schemas and prompt), <code>port.ts</code> (approvals, history), <code>browser.ts</code> (tabs), <code>cartFlow.ts</code>, <code>direct.ts</code>, <code>resume.ts</code>.</td></tr>
+  <tr><td><code>src/background/fetchPage.ts</code></td><td>Background fetch with bot-block detection, digested in the offscreen document.</td></tr>
+  <tr><td><code>src/content/</code></td><td><code>index.ts</code> (message routing), <code>actions.ts</code> (DOM tools, snapshot, challenge detection), <code>adapters/*</code> (one file per store, plus common and generic).</td></tr>
+  <tr><td><code>src/shared/shop/</code></td><td><code>policy.ts</code> (hard stops, injection guard), <code>verify.ts</code> (pre-add and cart diffs), <code>retailers.ts</code>, <code>types.ts</code>.</td></tr>
+  <tr><td><code>src/shared/</code></td><td><code>extract.ts</code>, <code>pageDigest.ts</code>, <code>pageData.ts</code>, <code>storeDirectory.ts</code>, <code>checklist.ts</code>, <code>blocking.ts</code>, <code>pricing.ts</code>, <code>storage.ts</code>, <code>messages.ts</code>, <code>theme.css</code> (design tokens).</td></tr>
+  <tr><td><code>src/sidepanel/</code></td><td><code>Root.tsx</code>, <code>App.tsx</code> (Check), <code>components/ShopView.tsx</code>, <code>CartStatus.tsx</code>, <code>AddToCartButton.tsx</code>, verdict, offers and other components; <code>panel.css</code>.</td></tr>
+  <tr><td><code>src/settings/</code></td><td>Settings page and its sections.</td></tr>
+  <tr><td><code>scripts/</code></td><td><code>test-validate.ts</code>, <code>test-shop-policy.ts</code>.</td></tr>
+</table>
+
+<h2 id="testing">16. Testing</h2>
+<ul>
+  <li><code>npm run test:validate</code>: offline checks of the evidence rules (labels, variants, sellers, other colors, stock, verdict overrides).</li>
+  <li><code>npm run test:shop</code>: offline checks of the hard stops (real labels from Target, Walmart and Sony), typing rules, restricted URLs, the injection guard, and pre-add and cart verification.</li>
+  <li>Live tests ran in a throwaway Chrome-for-Testing profile with the built extension. A harness acts as the user (approves or declines) and checks product checks, shopping tasks, cart adds, resume and expiry. Carts used were throwaway guest carts, and nothing past the cart was ever touched.</li>
+</ul>
+
+<h2 id="limits">17. Limitations &amp; roadmap</h2>
+<div class="note">Store pages change. Adapters fail safe and say so, but may need selector updates. Some stores challenge or refuse automated test browsers (Target, Walmart, Best Buy did). In your normal Chrome you complete any check yourself, and DealAgent resumes.</div>
+<ul>
+  <li>Not yet verified live: a successful add at Target, Walmart and Best Buy (cart readers fall back to the general reader); Amazon (opt-in).</li>
+  <li>Roadmap: research mode UI, preferences and retailer list UI, price tracking (alarms, notifications, history chart), 6-hour per-URL caching.</li>
+</ul>
+
+<footer>DealAgent: personal-use project. This document describes the code on branch <code>feature/dealagent-v1</code>.</footer>
+</main>
+</div>
+</body>
+</html>

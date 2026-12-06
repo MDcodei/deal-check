@@ -1,0 +1,33 @@
+{
+  "name": "dealagent",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "typecheck": "tsc --noEmit -p .",
+    "test:extract": "tsx scripts/test-extractor.ts",
+    "test:agent": "tsx scripts/test-agent.ts",
+    "build:debug": "tsc --noEmit -p . && vite build --mode debug",
+    "test:validate": "tsx scripts/test-validate.ts",
+    "test:shop": "tsx scripts/test-shop-policy.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.7.1",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "linkedom": "^0.18.15",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.3",
+    "vite": "^6.4.6"
+  }
+}

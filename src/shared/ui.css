@@ -1,0 +1,10 @@
+/* Settings page layout. Tokens and shared controls live in theme.css. */
+.page { max-width: 720px; margin: 0 auto; padding: var(--space-7); display: flex; flex-direction: column; gap: var(--space-5); }
+.page section {
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  padding: var(--space-5); box-shadow: var(--shadow-sm);
+}
+.page h2 { font-size: var(--text-md); margin-bottom: var(--space-3); }
+.page h3 { font-size: var(--text-sm); margin: var(--space-4) 0 var(--space-2); }
+.page p { margin: var(--space-2) 0; }
+.field { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-4); }
